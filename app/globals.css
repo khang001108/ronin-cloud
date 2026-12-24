@@ -44,3 +44,12 @@ progress[style]::-webkit-progress-value{background:var(--bar)}progress[style]::-
 ul:not(.grid) .sz{width:90px}ul:not(.grid) .dt{width:110px}ul:not(.grid)>li>span{width:190px;justify-content:flex-end}.starred svg{fill:var(--accent);color:var(--accent)}
 .swatches{display:flex;flex-wrap:wrap;gap:8px}.swatches button{width:32px;height:32px;padding:0;justify-content:center;border-radius:50%;color:#fff}
 @media(max-width:700px){.title,.thead,ul:not(.grid) .dt{display:none}.logo{width:auto;margin-right:auto}aside small{display:none}ul:not(.grid)>li{flex-wrap:wrap}ul:not(.grid)>li>span{width:100%}}
+[hidden]{display:none!important}
+.shell{display:grid;grid-template:62px 1fr/230px 1fr;height:100dvh;overflow:hidden}header{grid-column:1/-1;position:static}.brand{color:var(--accent)}.burger{display:none}
+aside{overflow-y:auto;min-height:0}aside>button:last-child{margin-top:0}aside button span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.acc{display:flex}.acc>button:first-child{flex:1;min-width:0}
+main{overflow-y:auto;min-height:0}.card.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}.card.add{place-items:center;justify-items:center;border-style:dashed}
+.modal{z-index:20}.modal>form{margin:0;width:min(360px,100%);background:var(--card);border-radius:16px;padding:20px;display:grid;gap:12px}.row{display:flex;justify-content:flex-end;gap:8px}
+li .name span{overflow-wrap:anywhere}.acts{display:flex;width:auto!important}summary{cursor:pointer}details.card{display:block;margin-top:10px}.shade{display:none}
+@media(max-width:700px){.shell{display:flex;flex-direction:column}header{flex-wrap:wrap;gap:6px!important}header strong{margin-right:auto}.burger{display:inline-flex}
+aside{position:fixed;z-index:15;inset:0 auto 0 0;width:250px;flex-direction:column;flex-wrap:nowrap;transform:translateX(-100%);transition:.2s;padding-top:env(safe-area-inset-top,16px)}aside.show{transform:none}.shade{display:block;position:fixed;inset:0;background:#0008;z-index:14}
+main{flex:1;padding:12px}.cats{grid-template-columns:1fr 1fr;gap:8px}.grid{grid-template-columns:1fr 1fr}ul:not(.grid)>li .acts{width:100%!important}}
