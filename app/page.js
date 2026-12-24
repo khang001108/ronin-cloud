@@ -7,7 +7,7 @@ import Thumb from './thumb';
 import Dialog from './dialog';
 import { seal, unseal } from '../lib/vault';
 import { LANGS, tr } from '../lib/i18n';
-const VERSION = '12.0.0';
+const VERSION = '14.0.0';
 const hash = async p => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ronin:' + p)))].map(b => b.toString(16).padStart(2, '0')).join('');
 
 const KINDS = { all: ['Tất cả', I.HardDrive], image: ['Hình ảnh', I.Image, /\.(jpe?g|png|gif|webp|bmp)$/i], video: ['Video', I.Film, /\.(mp4|webm|mov|mkv|avi)$/i], doc: ['Tài liệu', I.FileText, /\.(pdf|docx?|xlsx?|pptx?|txt|csv)$/i], other: ['', I.Archive], recent: ['', I.Clock], fav: ['', I.Star] };
@@ -37,11 +37,23 @@ export default function Page() {
   }
   const open1 = async cred => {
     const drv = await drivers[cred.type](cred);
-    return { key: cred.type + (cred.email || cred.token?.slice(-8) || ''), label: cred.email || SRC[cred.type], cred, drv, quota: await drv.quota?.() };
+    return { key: cred.type + (cred.email || cred.token?.slice(-8) || ''), label: cred.name || cred.email || SRC[cred.type], cred, drv, quota: await drv.quota?.() };
+  };
+  const merge = add => setAccs(x => [...x.filter(y => !add.some(a => a.key === y.key)), ...add]);
+  const cloud = async () => {
+    const { on } = await fetch('/api/accounts').then(r => r.json()).catch(() => ({}));
+    if (!on) return;
+    const password = sessionStorage.getItem('adm') || (await ask({ title: 'Admin', fields: [['p', t('pw'), 'password']] }))?.p;
+    if (!password) return;
+    const r = await fetch('/api/accounts', { method: 'POST', body: JSON.stringify({ password }) });
+    if (!r.ok) { sessionStorage.removeItem('adm'); return say(t('wrong')); }
+    sessionStorage.setItem('adm', password);
+    const list = await r.json();
+    run(async () => merge(await Promise.all(list.map(c => open1({ ...c, type: 'mega', env: true })))));
   };
   const restore = list => run(async () => {
     const res = await Promise.allSettled(list.map(open1));
-    setAccs(res.filter(r => r.status === 'fulfilled').map(r => r.value));
+    merge(res.filter(r => r.status === 'fulfilled').map(r => r.value));
     const bad = res.find(r => r.status === 'rejected'); if (bad) throw bad.reason;
   });
 
@@ -61,7 +73,9 @@ export default function Page() {
     Object.assign(document.documentElement.dataset, { theme: cfg.theme, color: cfg.color }); document.documentElement.lang = cfg.lang;
   }, [cfg]);
   // Giữ phiên: có mật khẩu web thì mã hóa vào localStorage, không thì chỉ giữ trong tab
-  const creds = JSON.stringify(accs.map(a => a.cred));
+  const creds = JSON.stringify(accs.filter(a => !a.cred.env).map(a => a.cred));
+  const ready = !!cfg;
+  useEffect(() => { if (ready && !locked) cloud(); }, [ready, locked]);
   useEffect(() => {
     if (!cfg || locked || busy) return;
     if (cfg.pw && pass) { seal(pass, JSON.parse(creds)); sessionStorage.removeItem('accs'); }
@@ -100,8 +114,11 @@ export default function Page() {
     notify(`${t('up')}: ${t('done')} (${files.length})`);
   });
   const download = list => run(async () => {
+    const id = crypto.randomUUID(), end = o => setJobs(j => j.map(x => x.id === id ? { ...x, ...o } : x));
+    setJobs(j => [{ id, name: list[0].name, down: true }, ...j]); setPanel(2);
+    try {
     const a = list[0];
-    if (list.length === 1 && !a.dir) return a.url ? window.open(a.url, '_blank', 'noopener') : (save(await acc(a.acc).drv.blob(a), a.name), notify(t('done') + ': ' + a.name));
+    if (list.length === 1 && !a.dir) { if (a.url) window.open(a.url, '_blank', 'noopener'); else { save(await acc(a.acc).drv.blob(a), a.name); notify(t('done') + ': ' + a.name); } return; }
     const zip = new (await import('jszip')).default();
     const add = async (it, z, drv) => {
       if (it.dir) { const f = z.folder(it.name); for (const c of await drv.list(it.id)) await add(c, f, drv); }
@@ -109,6 +126,7 @@ export default function Page() {
     };
     for (const it of list) await add(it, zip, acc(it.acc).drv);
     save(await zip.generateAsync({ type: 'blob' }), 'Ronin-files.zip'); notify(t('done'));
+    } catch (e) { end({ fail: true }); throw e; } finally { end({ p: 1 }); }
   });
   const open = it => {
     if (it.dir) return setPath([...path, it]);
@@ -134,6 +152,7 @@ export default function Page() {
     const data = fields.length ? await ask({ title: SRC[type], fields }) : {};
     if (data) run(async () => { const a = await open1({ type, ...data, code: undefined, ...(data.code && { code: data.code }) }); setAccs(x => [...x.filter(y => y.key !== a.key), a]); });
   };
+  const renameAcc = async a => { const n = await ask({ title: t('newname'), value: a.label }); if (n) setAccs(x => x.map(y => y === a ? { ...a, label: n, cred: { ...a.cred, name: n } } : y)); };
   const drop = async a => { if (await ask({ title: `${t('disconnect')}: ${a.label}?`, danger: true })) { setAccs(x => x.filter(y => y !== a)); pick('all'); } };
   const pick = k => { setScope(k); setPath([]); setSel([]); setView('files'); setMenu(false); };
   const [tree, setTree] = useState([]);
@@ -159,7 +178,7 @@ export default function Page() {
   const picked = items.filter(i => sel.includes(i.key));
   const nav = (on, C, label, click) => <button key={label} title={label} className={on ? 'on' : ''} onClick={click}><C size={18} /><span>{label}</span></button>;
   const total = accs.reduce((n, a) => [n[0] + (a.quota?.[0] || 0), n[1] + (a.quota?.[1] || 0)], [0, 0]);
-  const card = (k, C, label, quota) => <button key={k} title={label} className={'card' + (scope === k ? ' sel' : '')} onClick={() => pick(k)}><span><C size={20} /><b>{label}</b></span><progress value={quota?.[0] || 0} max={quota?.[1] || 1} /><small>{size(quota?.[0]) || '0 B'} / {size(quota?.[1]) || '∞'}</small></button>;
+  const card = (k, C, label, quota) => <button key={k} title={label} className={'card' + (scope === k ? ' sel' : '') + (quota && quota[0] / quota[1] > 0.9 ? ' high' : quota && quota[0] / quota[1] > 0.7 ? ' mid' : '')} onClick={() => pick(k)}><span><C size={20} /><b>{label}</b></span><progress value={quota?.[0] || 0} max={quota?.[1] || 1} /><small>{size(quota?.[0]) || '0 B'} / {size(quota?.[1]) || '∞'}</small></button>;
   const files = tree.filter(i => !i.dir), seen = {};
   files.forEach(f => (seen[f.name + f.size] ||= []).push(f));
   const groups = [['big', I.Weight, [...files].sort((a, b) => b.size - a.size).slice(0, 10)], ['dup', I.Copy, Object.values(seen).flatMap(g => g.slice(1))], ['hollow', I.FolderX, tree.filter(i => i.empty)]];
@@ -169,18 +188,21 @@ export default function Page() {
       <label className="search"><I.Search size={17} /><input type="search" placeholder={t('search')} value={q} onChange={e => { setQ(e.target.value); setView('files'); }} /></label>
       {busy && <I.Loader2 className="spin" />}
       {installer && <Btn icon={I.MonitorDown} label={t('install')} onClick={() => { installer.prompt(); setInstaller(); }} />}
+      <Btn icon={{ light: I.Sun, dark: I.Moon, system: I.Monitor }[cfg.theme]} label={t('theme')} onClick={() => { const theme = { light: 'dark', dark: 'system', system: 'light' }[cfg.theme]; put({ theme }); setDraft(d => ({ ...d, theme })); }} />
+      <Btn icon={I.Share2} label={t('share')} onClick={async () => setModal({ url: location.origin, qr: await QR.toDataURL(location.origin, { width: 240 }) })} />
       <Btn icon={I.Bell} label={t('notify')} onClick={async () => say(await window.Notification?.requestPermission() || '—')} />
       <Btn icon={I.LogOut} label={t('logout')} onClick={() => { sessionStorage.clear(); location.reload(); }} />
     </header>
     <aside className={menu ? 'show' : ''}>
       {Object.entries(KINDS).map(([k, [, C]]) => nav(view === 'files' && kind === k, C, t(k), () => { setKind(k); go('files'); }))}
       <hr />{nav(scope === 'all', I.Layers, t('pool'), () => pick('all'))}
-      {accs.map(a => <div key={a.key} className="acc">{nav(scope === a.key, a.cred.type === 'links' ? I.Link : I.Database, a.label, () => pick(a.key))}<Btn icon={I.Unplug} label={t('disconnect')} onClick={() => drop(a)} /></div>)}
-      {nav(false, I.Plus, t('add'), addAccount)}
       <hr />{nav(view === 'stats', I.ChartPie, t('stats'), () => go('stats'))}{nav(panel > 0, I.ArrowUpDown, t('trans'), () => { setPanel(2); setMenu(false); })}{nav(view === 'set', I.Settings, t('set'), () => go('set'))}
     </aside>
     <main className={drag ? 'drag' : ''} onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={e => { e.preventDefault(); setDrag(false); upload([...e.dataTransfer.files]); }}>
       {view === 'set' ? <section className="settings">
+        <div className="card wide"><span><I.Link size={18} />{t('links')}</span>
+          {accs.map(a => <div className="acc" key={a.key}><I.Database size={18} /><span className="grow">{a.label}<small>{a.cred.email}</small></span><Btn icon={I.Pencil} label={t('newname')} onClick={() => renameAcc(a)} /><Btn icon={I.Unplug} label={t('disconnect')} onClick={() => drop(a)} /></div>)}
+          <Btn icon={I.Plus} label={t('add')} onClick={addAccount}>{t('add')}</Btn></div>
         {['lang', 'theme', 'mode', 'color'].some(k => draft[k] !== cfg[k]) && <button className="primary apply" onClick={() => { put({ lang: draft.lang, theme: draft.theme, mode: draft.mode, color: draft.color }); setToast(tr(draft.lang)('applied')); setTimeout(() => setToast(''), 3000); }}><I.Check size={17} />{t('apply')}</button>}
         <label className="card"><span><I.Languages size={18} />{t('lang')}</span><select value={draft.lang} onChange={e => setDraft({ ...draft, lang: e.target.value })}>{Object.entries(LANGS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
         <label className="card"><span><I.Palette size={18} />{t('theme')}</span><select value={draft.theme} onChange={e => setDraft({ ...draft, theme: e.target.value })}>{['light', 'dark', 'system'].map(k => <option key={k} value={k}>{t(k)}</option>)}</select></label>
@@ -225,9 +247,9 @@ export default function Page() {
       </>}
     </main>
     {menu && <div className="shade" onClick={() => setMenu(false)} />}
-    {toast && <div className="toast" role="status">{toast}</div>}
+    {toast && <div className={'toast' + (toast.startsWith(t('fail')) ? ' bad' : '')} role="status">{toast}</div>}
     {panel > 0 && <div className="panel"><div><b>{t('trans')}</b><span className="grow" /><Btn icon={panel === 2 ? I.Minus : I.ChevronUp} label="Minimize" onClick={() => setPanel(panel === 2 ? 1 : 2)} /><Btn icon={I.X} label="Close" onClick={() => setPanel(0)} /></div>
-      {panel === 2 && <ul>{jobs.map(j => <li key={j.id}><span className="name">{j.name}<progress value={j.p} /><small>{j.fail ? t('fail') : j.p === 1 ? '✓ ' + t('done') : `${Math.round(j.p * 100)}% · ${size(j.speed) || '0 B'}/s `}</small></span></li>)}</ul>}
+      {panel === 2 && <ul>{jobs.map(j => <li key={j.id} className={j.fail ? 'bad' : j.p === 1 ? 'ok' : 'run'}>{j.fail ? <I.CircleX size={20} /> : j.p === 1 ? <I.CircleCheck size={20} /> : j.down ? <I.CircleArrowDown size={20} /> : <I.CircleArrowUp size={20} />}<span className="name">{j.name}<progress value={j.p} /><small>{j.fail ? t('fail') : j.p === 1 ? '✓ ' + t('done') : j.down ? '…' : `${Math.round(j.p * 100)}% · ${size(j.speed) || '0 B'}/s `}</small></span></li>)}</ul>}
     </div>}
     {modal && <div className="modal" onClick={() => setModal()}><div onClick={e => e.stopPropagation()}>
       <Btn icon={I.X} label="Đóng" onClick={() => setModal()} />

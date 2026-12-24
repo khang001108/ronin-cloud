@@ -1,0 +1,1 @@
+module.exports = { redirects: async () => [{ source: '/', has: [{ type: 'header', key: 'user-agent', value: '.*(Symbian|SymbianOS|Series60|NokiaE|Opera Mini|MIDP).*' }], destination: '/lite', permanent: false }] };
