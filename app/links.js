@@ -26,15 +26,15 @@ export default function Links({ view, item, onClose, ask, say }) {
   };
   return <>
     {view === 'links' && <ul>{rows.map(r => <li key={r.id}>{r.locked && <Lock size={15} />}<span className="grow">{r.name}<small className="meta"><Eye size={12} />{r.views}/{r.max_views || '∞'} · {r.expires_at ? new Date(r.expires_at).toLocaleDateString() : '∞'}</small></span>
-      <button title={T('Sao chép')} onClick={() => { navigator.clipboard.writeText(`${location.origin}/s#${r.id}`); say('Đã sao chép'); }}><Copy size={16} /></button>
+      <button title={T('Sao chép')} onClick={() => { navigator.clipboard.writeText(`${location.origin}/s#${r.id}`); say(T('Đã sao chép')); }}><Copy size={16} /></button>
       <button title="Sửa giới hạn" onClick={() => edit(r)}><Pencil size={16} /></button>
       <button title={T('Xóa')} onClick={async () => { if (await ask({ title: `Xóa link ${r.name}?`, danger: true })) { await db.from('shares').delete().eq('id', r.id); load(); } }}><Trash2 size={16} /></button></li>)}
       {!rows.length && <p className="empty">Chưa có link nào (cần đăng nhập)</p>}</ul>}
     {item && <div className="modal"><form onSubmit={create}><b>{item.name}</b>
       {made ? <><img src={made.qr} alt="QR" /><input readOnly value={made.link} onFocus={e => e.target.select()} />
-        <div className="row"><button type="button" title="Sao chép link" onClick={() => { navigator.clipboard.writeText(made.link); say('Đã sao chép'); }}><Copy size={17} /></button>
+        <div className="row"><button type="button" title="Sao chép link" onClick={() => { navigator.clipboard.writeText(made.link); say(T('Đã sao chép')); }}><Copy size={17} /></button>
           <a className="btn" title="Lưu ảnh QR" href={made.qr} download="ronin-qr.png"><Download size={17} /></a>
-          {navigator.share && <button type="button" title="Gửi" onClick={() => navigator.share({ title: item.name, url: made.link }).catch(() => {})}><Send size={17} /></button>}</div></>
+          {navigator.share && <button type="button" title={T('Gửi')} onClick={() => navigator.share({ title: item.name, url: made.link }).catch(() => {})}><Send size={17} /></button>}</div></>
         : <>{f.user ? <>{[['pw', 'Mật khẩu (tùy chọn)', 'password'], ['days', 'Hết hạn sau (ngày)', 'number'], ['max', 'Số lượt mở tối đa', 'number']].map(([k, l, t]) => <input key={k} type={t} min={t === 'number' ? 0 : undefined} placeholder={l} onChange={e => setF(x => ({ ...x, [k]: e.target.value }))} />)}</> : <small>Đăng nhập để đặt mật khẩu, hạn dùng và quản lý link.</small>}
           <button className="primary">{T('Tạo link')}</button></>}
       <button type="button" onClick={onClose}><X size={16} />{T('Đóng')}</button></form></div>}

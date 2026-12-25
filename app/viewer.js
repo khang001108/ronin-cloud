@@ -1,4 +1,5 @@
 'use client';
+import { T } from '../lib/tx';
 import { useEffect, useState } from 'react';
 import { RotateCw, FlipHorizontal2, Contrast, Sun, X, Download, Pencil, Save, Loader2, ExternalLink } from 'lucide-react';
 
@@ -57,13 +58,13 @@ export default function Viewer({ item, drv, onSave, onClose, onDownload, ask }) 
   const close = async () => { if ((!dirty && !pic) || await ask({ title: `${item.name}: bỏ thay đổi?`, danger: true })) onClose(); };
   return <div className="viewer">
     <div className="vbar"><b>{item.name}</b>
-      {data?.kind === 'code' && onSave && (edit === undefined ? <button title="Sửa" onClick={() => setEdit(data.text)}><Pencil size={17} /></button> : <button title="Lưu" className="primary" disabled={!dirty} onClick={() => onSave(new File([edit], item.name))}><Save size={17} /></button>)}
+      {data?.kind === 'code' && onSave && (edit === undefined ? <button title={T('Sửa')} onClick={() => setEdit(data.text)}><Pencil size={17} /></button> : <button title={T('Lưu')} className="primary" disabled={!dirty} onClick={() => onSave(new File([edit], item.name))}><Save size={17} /></button>)}
       {data?.kind === 'image' && /^(jpe?g|png|webp)$/.test(ext) && <>
         {[[RotateCw, 'Xoay', [1]], [FlipHorizontal2, 'Lật', [0, 1]], [Contrast, 'Đen trắng', [0, 0, 'grayscale(1)']], [Sun, 'Sáng hơn', [0, 0, 'brightness(1.15)']]].map(([C, label, args]) => <button key={label} title={label} onClick={() => change(...args)}><C size={17} /></button>)}
-        {pic && onSave && <button title="Lưu" className="primary" onClick={() => onSave(new File([pic], item.name))}><Save size={17} /></button>}</>}
+        {pic && onSave && <button title={T('Lưu')} className="primary" onClick={() => onSave(new File([pic], item.name))}><Save size={17} /></button>}</>}
       {data?.url && <a className="btn" title="Mở tab mới" href={data.url} target="_blank" rel="noreferrer" hidden={ext === 'svg'}><ExternalLink size={17} /></a>}
-      <button title="Tải xuống" hidden={item.isNew} onClick={onDownload}><Download size={17} /></button>
-      <button title="Đóng" onClick={close}><X size={17} /></button>
+      <button title={T('Tải xuống')} hidden={item.isNew} onClick={onDownload}><Download size={17} /></button>
+      <button title={T('Đóng')} onClick={close}><X size={17} /></button>
     </div>
     <div className="vbody">
       {error ? <p>{error}</p> : !data ? <Loader2 className="spin" size={40} />

@@ -84,3 +84,7 @@ li.run>svg{color:#3b82f6}li.ok>svg,li.ok small{color:#22c55e}li.bad>svg,li.bad s
 aside .store{align-items:flex-start}.store>span{flex:1;display:grid;gap:4px;text-align:left}.store progress{width:100%}.store small{padding:0;opacity:.7}
 .rows{display:grid;gap:10px}.rows .card{width:100%}
 @media(min-width:701px){.sidelogo,.sidelogo+hr{display:none}}
+.sticky{position:sticky;top:-18px;z-index:4;background:var(--card);padding:8px 0 2px;margin-bottom:8px}.line{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-bottom:6px}.line>*{flex:none;white-space:nowrap}
+.tabs{grid-column:1/-1;display:flex;gap:6px;overflow-x:auto}.tabs button{flex:none}.settings[data-tab=ui]>:not([data-g=ui],.tabs,.apply),.settings[data-tab=sec]>:not([data-g=sec],.tabs,.apply),.settings[data-tab=store]>:not([data-g=store],.tabs,.apply),.settings[data-tab=about]>:not([data-g=about],.tabs,.apply){display:none}
+.unsend{border:0;background:none;padding:2px;margin-left:6px;opacity:.6}
+@media(max-width:700px){.sticky{top:-12px}}

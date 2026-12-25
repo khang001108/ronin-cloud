@@ -1,6 +1,6 @@
 'use client';
 import { T } from '../lib/tx';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { db } from '../lib/supa';
 import * as I from 'lucide-react';
 import { pack, unpack } from '../lib/vault';
@@ -8,7 +8,8 @@ import { pack, unpack } from '../lib/vault';
 const toEmail = async name => name.includes('@') ? name : 'u' + [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(name.toLowerCase())))].slice(0, 16).map(b => b.toString(16).padStart(2, '0')).join('') + '@ronin-share.app';
 const Ava = ({ p }) => (p?.avatar ? <img className="ava" src={p.avatar} alt="" /> : <span className="ava">{p?.name?.[0]?.toUpperCase()}</span>);
 
-export default function Social({ view, send, onSent, creds, onPull, ask, say, onProfile }) {
+export default function Social({ view, send, onSent, creds, onPull, ask, say, onProfile, notify }) {
+  const last = useRef();
   const [guest, setGuest] = useState(true);
   useEffect(() => setGuest(!!localStorage.getItem('guest')), []);
   const [me, setMe] = useState(), [people, setPeople] = useState({}), [friends, setFriends] = useState([]), [msgs, setMsgs] = useState([]);
@@ -21,6 +22,9 @@ export default function Social({ view, send, onSent, creds, onPull, ask, say, on
     const ids = [...new Set([me, ...ok(f).flatMap(x => [x.from_id, x.to_id])])];
     setPeople(Object.fromEntries(ok(await db.from('profiles').select('*').in('id', ids)).map(p => [p.id, p])));
     setFriends(f.data); setMsgs(ok(m).reverse());
+    const top = m.data.at(-1);
+    if (top && last.current !== undefined && top.id > last.current && top.to_id === me) { say(T('Tin nhắn mới')); notify(T('Tin nhắn mới')); }
+    last.current = top?.id || 0;
   }
   useEffect(() => {
     if (!db) return;
@@ -95,7 +99,8 @@ export default function Social({ view, send, onSent, creds, onPull, ask, say, on
     {view === 'me' && mine && <div className="card login"><Ava p={mine} /><b>{mine.name}</b>
       <label className="btn"><I.Camera size={17} />{T('Đổi ảnh')}<input type="file" accept="image/*" hidden onChange={e => e.target.files[0] && avatar(e.target.files[0])} /></label>
       <button onClick={rename}><I.Pencil size={17} />{T('Đổi tên')}</button><button onClick={password}><I.KeyRound size={17} />{T('Đổi mật khẩu')}</button>
-      <button onClick={push}><I.CloudUpload size={17} />{T('Lưu liên kết kho')}</button><button onClick={pull}><I.CloudDownload size={17} />{T('Tải liên kết về máy này')}</button>
+      <button onClick={push}><I.CloudUpload size={17} />{T('Lưu liên kết kho')}</button><button onClick={async () => { if (await ask({ title: T('Xóa tài khoản vĩnh viễn?'), danger: true })) { ok(await db.rpc('delete_me')); await db.auth.signOut(); location.reload(); } }}><I.UserX size={17} />{T('Xóa tài khoản')}</button>
+      <button onClick={pull}><I.CloudDownload size={17} />{T('Tải liên kết về máy này')}</button>
 </div>}
     {view === 'shared' && <ul>{msgs.filter(m => m.to_id === me && m.file).reverse().map(m => <li key={m.id}><Ava p={people[m.from_id]} /><span className="grow"><File_ f={m.file} /></span><small><I.Eye size={13} /> {people[m.from_id]?.name}</small></li>)}</ul>}
     {view === 'friends' && <div className="chat">
@@ -105,13 +110,13 @@ export default function Social({ view, send, onSent, creds, onPull, ask, say, on
           <button title="Từ chối" onClick={async () => { ok(await db.from('friends').delete().match({ from_id: f.from_id, to_id: me })); load(); }}><I.X size={15} /></button></div>)}
         {pals.map(p => <button key={p.id} className={chat === p.id ? 'on' : ''} onClick={() => setChat(p.id)}><Ava p={p} />{p.name}</button>)}
       </div>
-      {chat && <div className="talk"><div className="log">{msgs.filter(m => [m.from_id, m.to_id].includes(chat)).map(m => <div key={m.id} className={m.from_id === me ? 'me' : ''}>{m.file ? <File_ f={m.file} /> : m.body}</div>)}</div>
+      {chat && <div className="talk"><button onClick={async () => { if (await ask({ title: T('Xóa bạn?'), danger: true })) { ok(await db.from('friends').delete().or(`and(from_id.eq.${me},to_id.eq.${chat}),and(from_id.eq.${chat},to_id.eq.${me})`)); setChat(); load(); } }}><I.UserMinus size={16} />{T('Xóa bạn')}</button><div className="log">{msgs.filter(m => [m.from_id, m.to_id].includes(chat)).map(m => <div key={m.id} className={m.from_id === me ? 'me' : ''}>{m.file ? <File_ f={m.file} /> : m.body}{m.from_id === me && <button className="unsend" title={T('Thu hồi')} onClick={async () => { ok(await db.from('messages').delete().eq('id', m.id)); load(); }}><I.Undo2 size={13} /></button>}</div>)}</div>
         <form className="row" onSubmit={e => { e.preventDefault(); if (text.trim()) { post({ from_id: me, to_id: chat, body: text.trim() }); setText(''); } }}>
-          <input className="grow" value={text} maxLength={3000} placeholder={T('Nhắn tin')} onChange={e => setText(e.target.value)} /><button className="primary" title="Gửi"><I.Send size={17} /></button></form></div>}
+          <input className="grow" value={text} maxLength={3000} placeholder={T('Nhắn tin')} onChange={e => setText(e.target.value)} /><button className="primary" title={T('Gửi')}><I.Send size={17} /></button></form></div>}
     </div>}
-    {send && <div className="modal"><form onSubmit={async e => { e.preventDefault(); if (!to.length) return; await post(to.map(id => ({ from_id: me, to_id: id, file: send }))); say('Đã gửi'); setTo([]); onSent(); }}>
+    {send && <div className="modal"><form onSubmit={async e => { e.preventDefault(); if (!to.length) return; await post(to.map(id => ({ from_id: me, to_id: id, file: send }))); say(T('Đã gửi')); setTo([]); onSent(); }}>
       <b>{send.name}</b>{pals.map(p => <label key={p.id} className="row"><input type="checkbox" checked={to.includes(p.id)} onChange={() => setTo(to.includes(p.id) ? to.filter(x => x !== p.id) : [...to, p.id])} /><Ava p={p} />{p.name}</label>)}
       {!pals.length && <small>Chưa có bạn bè</small>}
-      <div className="row"><button type="button" onClick={onSent}><I.X size={16} />Hủy</button><button className="primary"><I.Send size={16} />Gửi</button></div></form></div>}
+      <div className="row"><button type="button" onClick={onSent}><I.X size={16} />{T('Hủy')}</button><button className="primary"><I.Send size={16} />{T('Gửi')}</button></div></form></div>}
   </>;
 }

@@ -11,9 +11,9 @@ import Social from './social';
 import Links from './links';
 import { db } from '../lib/supa';
 import 'highlight.js/styles/github-dark.css';
-import { seal, unseal } from '../lib/vault';
+import { seal, unseal, pack, unpack } from '../lib/vault';
 import { LANGS, tr } from '../lib/i18n';
-const VERSION = '19.0.0';
+const VERSION = '21.0.0';
 const hash = async p => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ronin:' + p)))].map(b => b.toString(16).padStart(2, '0')).join('');
 
 const KINDS = { all: ['Tất cả', I.HardDrive], image: ['Hình ảnh', I.Image, /\.(jpe?g|png|gif|webp|bmp)$/i], video: ['Video', I.Film, /\.(mp4|webm|mov|mkv|avi)$/i], doc: ['Tài liệu', I.FileText, /\.(pdf|docx?|xlsx?|pptx?|txt|csv)$/i], other: ['', I.Archive], recent: ['', I.Clock], fav: ['', I.Star] };
@@ -117,14 +117,14 @@ export default function Page() {
     for (const f of files) {
       const to = active ? target : bulk, id = crypto.randomUUID(), set = o => setJobs(j => j.map(x => x.id === id ? { ...x, ...o } : x)), start = Date.now();
       setJobs(j => [{ id, name: f.name, p: 0 }, ...j]);
-      try {
+      for (let n = 1; ; n++) try {
         let into = dir?.id || '', key = '';
         if (to.cred.type === 'mega') for (const part of (f.webkitRelativePath || '').split('/').slice(0, -1)) {
           key += '/' + part;
           into = made[key] ||= await to.drv.mkdir(into, part);
         }
-        await to.drv.upload(into, f, p => set({ p, speed: f.size * p / Math.max(0.1, (Date.now() - start) / 1000) })); set({ p: 1 }); to.quota[0] += f.size; }
-      catch (e) { set({ fail: true }); throw e; }
+        await to.drv.upload(into, f, p => set({ p, speed: f.size * p / Math.max(0.1, (Date.now() - start) / 1000) })); set({ p: 1 }); to.quota[0] += f.size; break; }
+      catch (e) { if (n < 3) { await new Promise(r => setTimeout(r, n * 3000)); continue; } set({ fail: true }); throw e; }
     }
     notify(`${t('up')}: ${t('done')} (${files.length})`);
   });
@@ -152,7 +152,7 @@ export default function Page() {
     return false;
   };
   const note = async () => {
-    const n = await ask({ title: 'Ghi chú mới', value: 'Ghi chú.txt' });
+    const n = await ask({ title: T('Ghi chú mới'), value: 'Ghi chú.txt' });
     if (n) setDoc({ name: /\.\w+$/.test(n) ? n : n + '.txt', acc: target.key, key: 'new', isNew: true, parent: dir?.id || '' });
   };
   const paste = () => act(async () => {
@@ -216,12 +216,21 @@ export default function Page() {
   const renameAcc = async a => { const n = await ask({ title: t('newname'), value: a.label }); if (n) setAccs(x => x.map(y => y === a ? { ...a, label: n, cred: { ...a.cred, name: n } } : y)); };
   const drop = async a => { if (await ask({ title: `${t('disconnect')}: ${a.label}?`, danger: true })) { setAccs(x => x.filter(y => y !== a)); pick('all'); } };
   const pick = k => { setScope(k); setPath([]); setSel([]); setView('files'); setMenu(false); };
-  const [send, setSend] = useState();
+  const [send, setSend] = useState(), [tab, setTab] = useState('ui'), [bin, setBin] = useState([]);
   const [me, setMe] = useState(), [um, setUm] = useState(false), [sharing, setSharing] = useState();
   const [doc, setDoc] = useState(), [ctx, setCtx] = useState(), [clip, setClip] = useState(), [pools, setPools] = useState(false), press = useRef({});
   const [tree, setTree] = useState([]);
   const scan = async () => setTree((await Promise.all(accs.map(async a => (await (a.drv.all?.() ?? a.drv.list(''))).map(i => ({ ...i, acc: a.key, key: a.key + i.id }))))).flat());
   const go = v => { setView(v); setMenu(false); if (v === 'set') setDraft(cfg); if (v === 'stats') run(scan); };
+  const loadBin = async () => setBin((await Promise.all(accs.map(async a => (await a.drv.trash?.() || []).map(i => ({ ...i, acc: a.key, key: a.key + i.id }))))).flat());
+  const backup = async () => {
+    const p = (await ask({ title: T('Sao lưu'), fields: [['p', t('pw'), 'password']] }))?.p;
+    if (p) save(new Blob([await pack(p, JSON.parse(creds))]), 'ronin-backup.json');
+  };
+  const restoreFile = async file => {
+    const p = (await ask({ title: T('Khôi phục'), fields: [['p', t('pw'), 'password']] }))?.p;
+    if (p) unpack(p, await file.text()).then(restore).catch(() => say(t('wrong')));
+  };
   const unlock = async e => {
     e.preventDefault();
     if (await hash(pw.in || '') !== cfg.pw) return say(t('wrong'));
@@ -254,7 +263,7 @@ export default function Page() {
       {installer && <Btn icon={I.MonitorDown} label={t('install')} onClick={() => { installer.prompt(); setInstaller(); }} />}
       <Btn icon={{ light: I.Sun, dark: I.Moon, system: I.Monitor }[cfg.theme]} label={t('theme')} onClick={() => { const theme = { light: 'dark', dark: 'system', system: 'light' }[cfg.theme]; put({ theme }); setDraft(d => ({ ...d, theme })); }} />
       <Btn icon={I.Share2} label={t('share')} onClick={async () => setModal({ url: location.origin, qr: await QR.toDataURL(location.origin, { width: 240 }) })} />
-      <Btn icon={I.Bell} label={t('notify')} onClick={async () => say(await window.Notification?.requestPermission() || '—')} />
+      <Btn icon={I.Bell} label={t('notify')} onClick={async () => say(await window.Notification?.requestPermission() || 'denied')} />
       <button className="avabtn" title={T('Tài khoản')} onClick={() => setUm(!um)}>{me?.avatar ? <img className="ava" src={me.avatar} alt="" /> : <I.CircleUserRound size={20} />}</button>
       {um && <div className="ctxbg" onClick={() => setUm(false)}><div className="ctx um">
         <b>{me?.name || T('Khách')}</b>
@@ -266,52 +275,56 @@ export default function Page() {
       {Object.entries(KINDS).map(([k, [, C]]) => nav(view === 'files' && kind === k, C, t(k), () => { setKind(k); if (k === 'all') pick('all'); else go('files'); }))}
       <hr /><button className={'store' + (view === 'storage' ? ' on' : '')} onClick={() => go('storage')}><I.Layers size={18} /><span>{t('pool')}<progress value={total[0]} max={total[1] || 1} /><small>{size(total[0]) || '0 B'} / {size(total[1]) || '0 B'}</small></span></button>
       <hr />{nav(view === 'friends', I.MessageCircle, T('Bạn bè'), () => go('friends'))}{nav(view === 'shared', I.Users, T('Bạn bè chia sẻ'), () => go('shared'))}{nav(view === 'me', I.CircleUserRound, T('Tài khoản'), () => go('me'))}
-      <hr />{nav(view === 'stats', I.ChartPie, t('stats'), () => go('stats'))}{nav(panel > 0, I.ArrowUpDown, t('trans'), () => { setPanel(2); setMenu(false); })}{nav(view === 'set', I.Settings, t('set'), () => go('set'))}
+      <hr />{nav(view === 'trash', I.Trash, T('Thùng rác'), () => { go('trash'); run(loadBin); })}{nav(view === 'stats', I.ChartPie, t('stats'), () => go('stats'))}{nav(panel > 0, I.ArrowUpDown, t('trans'), () => { setPanel(2); setMenu(false); })}{nav(view === 'set', I.Settings, t('set'), () => go('set'))}
     </aside>
     <main onContextMenu={e => { if (e.target.closest('input,textarea')) return; e.preventDefault(); if (view === 'files') setCtx({ x: e.clientX, y: e.clientY }); }} className={drag ? 'drag' : ''} onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={e => { e.preventDefault(); setDrag(false); upload([...e.dataTransfer.files]); }}>
-      <Social view={view} send={send} onSent={() => setSend()} creds={accs.filter(a => !a.cred.env).map(a => a.cred)} onPull={restore} ask={ask} say={say} onProfile={setMe} />
+      <Social view={view} send={send} onSent={() => setSend()} creds={accs.filter(a => !a.cred.env).map(a => a.cred)} onPull={restore} ask={ask} say={say} onProfile={setMe} notify={notify} />
       <Links view={view} item={sharing} onClose={() => setSharing()} ask={ask} say={say} />
-      {['friends', 'shared', 'me', 'links'].includes(view) ? null : view === 'set' ? <section className="settings">
-        {[['layout', I.LayoutDashboard, T('Bố cục'), { classic: 'Cổ điển', rounded: 'Bo tròn', compact: 'Gọn', glass: 'Kính mờ' }], ['icons', I.Shapes, T('Bộ icon'), { color: 'Màu', mono: 'Đơn sắc', thin: 'Nét mảnh', bold: 'Nét đậm' }]].map(([k, C, label, opts]) => <label key={k} className="card"><span><C size={18} />{label}</span><select value={cfg[k]} onChange={e => { put({ [k]: e.target.value }); setDraft(d => ({ ...d, [k]: e.target.value })); }}>{Object.entries(opts).map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select></label>)}
-        <div className="card wide"><span><I.Link size={18} />{t('links')}</span>
+      {['friends', 'shared', 'me', 'links'].includes(view) ? null : view === 'set' ? <section className="settings" data-tab={tab}>
+        <div className="tabs">{[['ui', I.Palette, T('Giao diện')], ['sec', I.ShieldCheck, T('Bảo mật')], ['store', I.Database, T('Lưu trữ')], ['about', I.Info, T('Thông tin')]].map(([k, C, l]) => <button key={k} type="button" className={tab === k ? 'primary' : ''} onClick={() => setTab(k)}><C size={16} />{l}</button>)}</div>
+        <div className="card" data-g="store"><span><I.HardDriveDownload size={18} />{T('Sao lưu')}</span><button onClick={backup}><I.Download size={16} />{T('Xuất file')}</button><label className="btn"><I.Upload size={16} />{T('Nhập file')}<input type="file" hidden onChange={e => { if (e.target.files[0]) restoreFile(e.target.files[0]); e.target.value = ''; }} /></label></div>
+        {[['layout', I.LayoutDashboard, T('Bố cục'), { classic: 'Cổ điển', rounded: 'Bo tròn', compact: 'Gọn', glass: 'Kính mờ' }], ['icons', I.Shapes, T('Bộ icon'), { color: 'Màu', mono: 'Đơn sắc', thin: 'Nét mảnh', bold: 'Nét đậm' }]].map(([k, C, label, opts]) => <label key={k} data-g="ui" className="card"><span><C size={18} />{label}</span><select value={cfg[k]} onChange={e => { put({ [k]: e.target.value }); setDraft(d => ({ ...d, [k]: e.target.value })); }}>{Object.entries(opts).map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select></label>)}
+        <div data-g="store" className="card wide"><span><I.Link size={18} />{t('links')}</span>
           {accs.map(a => <div className="acc" key={a.key}><I.Database size={18} /><span className="grow">{a.label}<small>{a.cred.email}</small></span><Btn icon={I.Pencil} label={t('newname')} onClick={() => renameAcc(a)} /><Btn icon={I.Unplug} label={t('disconnect')} onClick={() => drop(a)} /></div>)}
           <Btn icon={I.Plus} label={t('add')} onClick={addAccount}>{t('add')}</Btn></div>
         {['lang', 'theme', 'mode', 'color'].some(k => draft[k] !== cfg[k]) && <button className="primary apply" onClick={() => { put({ lang: draft.lang, theme: draft.theme, mode: draft.mode, color: draft.color }); setToast(tr(draft.lang)('applied')); setTimeout(() => setToast(''), 3000); }}><I.Check size={17} />{t('apply')}</button>}
-        <label className="card"><span><I.Languages size={18} />{t('lang')}</span><select value={draft.lang} onChange={e => setDraft({ ...draft, lang: e.target.value })}>{Object.entries(LANGS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-        <label className="card"><span><I.Palette size={18} />{t('theme')}</span><select value={draft.theme} onChange={e => setDraft({ ...draft, theme: e.target.value })}>{['light', 'dark', 'system'].map(k => <option key={k} value={k}>{t(k)}</option>)}</select></label>
-        <div className="card"><span><I.PaintBucket size={18} />{t('color')}</span><div className="swatches">{Object.entries(COLORS).map(([k, c]) => <button key={k} type="button" aria-label={k} title={k} style={{ background: c }} onClick={() => setDraft({ ...draft, color: k })}>{draft.color === k && <I.Check size={16} />}</button>)}</div></div>
-        <label className="card"><span><I.ShieldCheck size={18} />{t('access')}</span><select value={draft.mode} onChange={e => setDraft({ ...draft, mode: e.target.value })}><option value="write">{t('write')}</option><option value="read">{t('read')}</option></select></label>
-        <form className="card" onSubmit={changePw}><span><I.KeyRound size={18} />{t('pw')}</span>
+        <label data-g="ui" className="card"><span><I.Languages size={18} />{t('lang')}</span><select value={draft.lang} onChange={e => setDraft({ ...draft, lang: e.target.value })}>{Object.entries(LANGS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+        <label data-g="ui" className="card"><span><I.Palette size={18} />{t('theme')}</span><select value={draft.theme} onChange={e => setDraft({ ...draft, theme: e.target.value })}>{['light', 'dark', 'system'].map(k => <option key={k} value={k}>{t(k)}</option>)}</select></label>
+        <div data-g="ui" className="card"><span><I.PaintBucket size={18} />{t('color')}</span><div className="swatches">{Object.entries(COLORS).map(([k, c]) => <button key={k} type="button" aria-label={k} title={k} style={{ background: c }} onClick={() => setDraft({ ...draft, color: k })}>{draft.color === k && <I.Check size={16} />}</button>)}</div></div>
+        <label data-g="sec" className="card"><span><I.ShieldCheck size={18} />{t('access')}</span><select value={draft.mode} onChange={e => setDraft({ ...draft, mode: e.target.value })}><option value="write">{t('write')}</option><option value="read">{t('read')}</option></select></label>
+        <form data-g="sec" className="card" onSubmit={changePw}><span><I.KeyRound size={18} />{t('pw')}</span>
           {cfg.pw && <input type="password" placeholder={t('old')} onChange={e => setPw({ ...pw, old: e.target.value })} />}
           <input type="password" autoComplete="new-password" placeholder={t('new')} onChange={e => setPw({ ...pw, new: e.target.value })} />
           <button className="primary">{t('save')}</button><small>{t('note')}. {t('auto')}.</small></form>
-        <div className="card"><span><I.Info size={18} />{t('about')}</span>Ronin Share · V{VERSION}<small>© 2026 Ronin. All rights reserved.</small></div>
+        <div data-g="about" className="card"><span><I.Info size={18} />{t('about')}</span>Ronin Share · V{VERSION}<small>© 2026 Ronin. All rights reserved.</small></div>
       </section> : view === 'storage' ? <>
         <div className="bar"><h2 className="grow">{t('pool')}</h2><Btn icon={grid ? I.List : I.LayoutGrid} label="View" onClick={() => setGrid(!grid)} /><Btn icon={I.Plus} label={t('add')} className="primary" onClick={addAccount} /></div>
         <div className={grid ? 'cats' : 'rows'}>{[{ key: 'all', label: t('pool'), quota: total }, ...accs].map(a => <div key={a.key} className="acccard">{card(a.key, a.key === 'all' ? I.Layers : I.Database, a.label, a.quota)}
           {a.key !== 'all' && <div><Btn icon={I.Pencil} label={t('newname')} onClick={() => renameAcc(a)} /><Btn icon={I.Unplug} label={t('disconnect')} onClick={() => drop(a)} /></div>}</div>)}</div>
-      </> : view === 'stats' ? <>
+      </> : view === 'trash' ? <ul>{bin.map(f => <li key={f.key}><I.File size={18} /><span className="name">{f.name}<small className="meta">{acc(f.acc)?.label.split('@')[0]} {size(f.size)}</small></span>
+        {!ro && <><Btn icon={I.ArchiveRestore} label={T('Khôi phục')} disabled={busy} onClick={() => act(async () => { await acc(f.acc).drv.restore(f); await loadBin(); })} />
+        <Btn icon={I.Trash2} label={t('del')} disabled={busy} onClick={async () => { if (await ask({ title: `${t('del')}: ${f.name}?`, danger: true })) act(async () => { await acc(f.acc).drv.remove(f, true); await loadBin(); }); }} /></>}</li>)}{!bin.length && <p className="empty">{t('empty')}</p>}</ul>
+      : view === 'stats' ? <>
         <div className="cats">{card('all', I.Layers, t('pool'), total)}{accs.map(a => card(a.key, I.Database, a.label, a.quota))}</div>
         <div className="cats">{['image', 'video', 'doc', 'other'].map(k => { const l = files.filter(f => catOf(f.name) === k), C = KINDS[k][1]; return <div key={k} className="card" title={t(k)}><span><C size={20} /><b>{size(l.reduce((n, f) => n + f.size, 0)) || '0 B'}</b></span><small>{l.length} {t('items')}</small></div>; })}</div>
         {!ro && <Btn icon={I.Trash} label={t('trash')} disabled={busy} onClick={async () => { if (await ask({ title: t('trash') + '?', danger: true })) act(async () => { for (const a of accs) await a.drv.emptyTrash?.(); }); }}>{t('trash')}</Btn>}
         {groups.map(([k, C, list]) => <details key={k} className="card"><summary><C size={17} /> {t(k)} ({list.length})</summary><ul>{list.map(f => <li key={f.key}><span className="name">{f.path}{f.name}</span><small>{size(f.size)}</small>{!ro && <Btn icon={I.Trash2} label={t('del')} disabled={busy} onClick={() => remove([f], true)} />}</li>)}</ul></details>)}
       </> : <>
-        {!path.length && kind === 'all' && !q && [T('Đã ghim'), T('Gần đây')].map((title, n) => { const list = n ? [...tree].filter(i => !i.dir).sort((a, b) => b.date - a.date).slice(0, 8) : tree.filter(i => favs.includes(i.id));
+        {!path.length && kind === 'all' && !q && [T('Đã ghim')].map(title => { const list = tree.filter(i => favs.includes(i.id));
           return list.length > 0 && <div key={title}><h3>{title}</h3><div className="strip">{list.map(it => <button key={it.key} className="card" title={it.path} onClick={() => it.dir ? (setScope(it.acc), setPath([it])) : open(it)}>{it.dir ? <I.Folder className="folder" /> : <I.File />}<span>{it.name}</span></button>)}</div></div>; })}
-        <nav><Btn icon={I.Home} label={t('store')} onClick={() => setPath([])} />{path.map((p, n) => <button key={p.key} onClick={() => setPath(path.slice(0, n + 1))}><I.ChevronRight size={14} />{p.name}</button>)}</nav>
-        <div className="bar">
-          {!ro && target?.drv.upload && <label className="btn primary" title={t('up')}><I.Upload size={17} />{t('up')}<input id="up" type="file" multiple hidden disabled={busy} onChange={e => { upload([...e.target.files]); e.target.value = ''; }} /></label>}
-          {!ro && target?.cred.type === 'mega' && <><label className="btn" title="Tải thư mục"><I.FolderUp size={17} /><input type="file" webkitdirectory="" hidden disabled={busy} onChange={e => { upload([...e.target.files]); e.target.value = ''; }} /></label><Btn icon={I.NotebookPen} label={T('Ghi chú')} onClick={note} /></>}
+        <div className="sticky"><nav className="line"><Btn icon={I.Home} label={t('store')} onClick={() => setPath([])} />{path.map((p, n) => <button key={p.key} onClick={() => setPath(path.slice(0, n + 1))}><I.ChevronRight size={14} />{p.name}</button>)}</nav>
+        <div className="bar line">
+          {!ro && target?.drv.upload && <Btn icon={I.Upload} label={t('up')} className="primary" disabled={busy} onClick={e => setCtx({ x: e.clientX, y: e.clientY, list: [[I.FileUp, T('Tải file'), () => document.getElementById('up').click()], target.cred.type === 'mega' && [I.FolderUp, T('Tải thư mục'), () => document.getElementById('updir').click()]] })} />}
+          {!ro && target && <Btn icon={I.Plus} label={T('Tạo mới')} disabled={busy} onClick={e => setCtx({ x: e.clientX, y: e.clientY, list: [[I.FolderPlus, t('folder'), mkdir], target.cred.type === 'mega' && [I.NotebookPen, T('Ghi chú'), note], target.drv.addLink && [I.Link, t('paste'), addLink]] })} />}
           {!ro && clip && target && <Btn icon={I.ClipboardPaste} label={T('Dán')} className="primary" disabled={busy} onClick={paste} />}
-          {!ro && target?.drv.addLink && <Btn icon={I.Link} label={t('paste')} onClick={addLink} />}
-          {!ro && target && <Btn icon={I.FolderPlus} label={t('folder')} disabled={busy} onClick={mkdir} />}
           <Btn icon={I.ArrowLeft} label={t('back')} disabled={!path.length} onClick={() => setPath(path.slice(0, -1))} />
-          <span className="grow" />
           <select value={sort} onChange={e => setSort(e.target.value)} aria-label={t('name')}>{['name', 'date', 'size'].map(k => <option key={k} value={k}>{t(k)}</option>)}</select>
           <Btn icon={grid ? I.List : I.LayoutGrid} label="View" onClick={() => setGrid(!grid)} />
           <Btn icon={I.CheckSquare} label={t('selall')} onClick={() => setSel(sel.length === shown.length ? [] : shown.map(i => i.key))} />
           {picked.length > 0 && <><Btn icon={I.Download} label={t('dl')} disabled={busy} onClick={() => download(picked)} />{!ro && <Btn icon={I.Trash2} label={t('del')} disabled={busy} onClick={() => remove(picked)} />}</>}
-        </div>
+        </div></div>
+        <input id="up" type="file" multiple hidden onChange={e => { upload([...e.target.files]); e.target.value = ''; }} />
+        <input id="updir" type="file" webkitdirectory="" hidden onChange={e => { upload([...e.target.files]); e.target.value = ''; }} />
         <ul className={grid ? 'grid' : ''}>{shown.map(it => { const C = it.dir ? I.Folder : it.url ? I.Link : KINDS[catOf(it.name)][1], on = sel.includes(it.key), locked = locks.includes(it.id);
           const show = (x, y) => setCtx({ x, y, it }), stop = () => clearTimeout(press.current.timer);
           return <li key={it.key} className={on ? 'on' : ''} title={it.name}
@@ -339,8 +352,8 @@ export default function Page() {
       onSave={!ro && acc(doc.acc).cred.type === 'mega' ? file => { const to = acc(doc.acc).drv; setDoc(); act(async () => { await to.upload(doc.parent, file, () => {}); if (!doc.isNew) await to.remove(doc); }); } : undefined} />}
     {ctx && <div className="ctxbg" onClick={() => setCtx()} onContextMenu={e => { e.preventDefault(); setCtx(); }}>
       <div className="ctx" style={{ left: Math.min(ctx.x, innerWidth - 230), top: Math.max(8, Math.min(ctx.y, innerHeight - 440)) }}>
-        {(ctx.it ? [[I.FolderOpen, T('Mở'), () => open(ctx.it)], [I.Download, t('dl'), () => download([ctx.it])], !ctx.it.dir && [I.Share2, t('share'), () => share(ctx.it)], !ro && [I.Pencil, T('Đổi tên'), () => rename(ctx.it)], !ctx.it.dir && /\.(png|jpe?g|webp|gif|bmp|txt|md|log|csv|json|py|js|c|cpp|cs|ino)$/i.test(ctx.it.name) && [I.ClipboardCopy, T('Copy dán vào app khác'), () => external(ctx.it)], !ctx.it.dir && navigator.share && [I.Forward, T('Gửi qua Zalo, Telegram…'), () => external(ctx.it, 'send')], [I.Send, T('Gửi bạn bè'), async () => { const it = ctx.it; if (await gate([it])) run(async () => setSend({ name: it.name, dir: !!it.dir, url: it.url || await acc(it.acc).drv.share(it) })); }], [I.Copy, T('Sao chép'), async () => await gate([ctx.it]) && setClip({ it: ctx.it })], !ro && [I.Scissors, T('Di chuyển'), async () => await gate([ctx.it]) && setClip({ it: ctx.it, cut: true })], [I.Pin, T('Ghim'), () => flip('fav', ctx.it.id)], [I.Lock, T('Khóa / mở khóa'), () => lock(ctx.it)], [I.Info, T('Thông tin'), () => info(ctx.it)], !ro && [I.Trash2, T('Xóa'), () => remove([ctx.it])]]
-          : [!ro && target && [I.FolderPlus, t('folder'), mkdir], !ro && target && [I.NotebookPen, T('Ghi chú'), note], !ro && target && [I.Upload, t('up'), () => document.getElementById('up')?.click()], !ro && clip && target && [I.ClipboardPaste, T('Dán'), paste], [I.RefreshCw, t('ref'), () => setTick(n => n + 1)]])
+        {(ctx.list || (ctx.it ? [[I.FolderOpen, T('Mở'), () => open(ctx.it)], [I.Download, t('dl'), () => download([ctx.it])], !ctx.it.dir && [I.Share2, t('share'), () => share(ctx.it)], !ro && [I.Pencil, T('Đổi tên'), () => rename(ctx.it)], !ctx.it.dir && /\.(png|jpe?g|webp|gif|bmp|txt|md|log|csv|json|py|js|c|cpp|cs|ino)$/i.test(ctx.it.name) && [I.ClipboardCopy, T('Copy dán vào app khác'), () => external(ctx.it)], !ctx.it.dir && navigator.share && [I.Forward, T('Gửi qua Zalo, Telegram…'), () => external(ctx.it, 'send')], [I.Send, T('Gửi bạn bè'), async () => { const it = ctx.it; if (await gate([it])) run(async () => setSend({ name: it.name, dir: !!it.dir, url: it.url || await acc(it.acc).drv.share(it) })); }], [I.Copy, T('Sao chép'), async () => await gate([ctx.it]) && setClip({ it: ctx.it })], !ro && [I.Scissors, T('Di chuyển'), async () => await gate([ctx.it]) && setClip({ it: ctx.it, cut: true })], [I.Pin, T('Ghim'), () => flip('fav', ctx.it.id)], [I.Lock, T('Khóa / mở khóa'), () => lock(ctx.it)], [I.Info, T('Thông tin'), () => info(ctx.it)], !ro && [I.Trash2, T('Xóa'), () => remove([ctx.it])]]
+          : [!ro && target && [I.FolderPlus, t('folder'), mkdir], !ro && target && [I.NotebookPen, T('Ghi chú'), note], !ro && target && [I.Upload, t('up'), () => document.getElementById('up')?.click()], !ro && clip && target && [I.ClipboardPaste, T('Dán'), paste], [I.RefreshCw, t('ref'), () => setTick(n => n + 1)]]))
           .filter(Boolean).map(([C, label, fn]) => <button key={label} onClick={() => { setCtx(); fn(); }}><C size={17} />{label}</button>)}
       </div></div>}
     {box && <Dialog key={box.title} {...box} t={t} />}
