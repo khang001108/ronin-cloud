@@ -11,9 +11,10 @@ import Social from './social';
 import Links from './links';
 import { db } from '../lib/supa';
 import 'highlight.js/styles/github-dark.css';
+import { keep, recall } from '../lib/device';
 import { seal, unseal, pack, unpack } from '../lib/vault';
 import { LANGS, tr } from '../lib/i18n';
-const VERSION = '21.0.0';
+const VERSION = '21.1.0';
 const hash = async p => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ronin:' + p)))].map(b => b.toString(16).padStart(2, '0')).join('');
 
 const KINDS = { all: ['Tất cả', I.HardDrive], image: ['Hình ảnh', I.Image, /\.(jpe?g|png|gif|webp|bmp)$/i], video: ['Video', I.Film, /\.(mp4|webm|mov|mkv|avi)$/i], doc: ['Tài liệu', I.FileText, /\.(pdf|docx?|xlsx?|pptx?|txt|csv)$/i], other: ['', I.Archive], recent: ['', I.Clock], fav: ['', I.Star] };
@@ -46,6 +47,7 @@ export default function Page() {
     const drv = await drivers[cred.type](cred);
     return { key: cred.type + (cred.email || cred.token?.slice(-8) || ''), label: cred.name || cred.email || SRC[cred.type], cred, drv, quota: await drv.quota?.() };
   };
+  const failed = useRef([]);
   const merge = add => setAccs(x => [...x.filter(y => !add.some(a => a.key === y.key)), ...add]);
   const cloud = async () => {
     const { on } = await fetch('/api/accounts').then(r => r.json()).catch(() => ({}));
@@ -59,15 +61,17 @@ export default function Page() {
     run(async () => merge(await Promise.all(list.map(c => open1({ ...c, type: 'mega', env: true })))));
   };
   const restore = list => run(async () => {
+    failed.current = list;
     const res = await Promise.allSettled(list.map(open1));
     merge(res.filter(r => r.status === 'fulfilled').map(r => r.value));
+    failed.current = list.filter((c, i) => res[i].status === 'rejected');
     const bad = res.find(r => r.status === 'rejected'); if (bad) throw bad.reason;
   });
 
   useEffect(() => {
     const c = { lang: 'vi', theme: 'dark', color: 'orange', mode: 'write', layout: 'classic', icons: 'color', ...JSON.parse(localStorage.getItem('cfg') || '{}') };
     setCfg(c); setLocked(!!c.pw);
-    if (!c.pw) restore(JSON.parse(sessionStorage.getItem('accs') || '[]'));
+    if (!c.pw) recall().then(restore).catch(e => say(e.message));
     navigator.serviceWorker?.register('/sw.js');
     const h = e => { e.preventDefault(); setInstaller(e); };
     const f = () => setTick(n => n + 1);
@@ -80,13 +84,13 @@ export default function Page() {
     Object.assign(document.documentElement.dataset, { theme: cfg.theme, color: cfg.color, layout: cfg.layout, icons: cfg.icons }); document.documentElement.lang = cfg.lang;
   }, [cfg]);
   // Giữ phiên: có mật khẩu web thì mã hóa vào localStorage, không thì chỉ giữ trong tab
-  const creds = JSON.stringify(accs.filter(a => !a.cred.env).map(a => a.cred));
+  const creds = JSON.stringify([...accs.filter(a => !a.cred.env).map(a => a.cred), ...failed.current.filter(c => !accs.some(a => a.cred.type === c.type && a.cred.email === c.email && a.cred.token === c.token))]);
   const ready = !!cfg;
   useEffect(() => { if (ready && !locked) cloud(); }, [ready, locked]);
   useEffect(() => {
     if (!cfg || locked || busy) return;
-    if (cfg.pw && pass) { seal(pass, JSON.parse(creds)); sessionStorage.removeItem('accs'); }
-    else if (!cfg.pw) { localStorage.removeItem('vault'); sessionStorage.setItem('accs', creds); }
+    if (cfg.pw && pass) { seal(pass, JSON.parse(creds)); sessionStorage.removeItem('accs'); localStorage.removeItem('device'); }
+    else if (!cfg.pw) { localStorage.removeItem('vault'); sessionStorage.removeItem('accs'); keep(creds).catch(e => say(e.message)); }
   }, [creds, pass, cfg?.pw, busy]);
 
   const dir = path.at(-1), active = dir?.acc || (scope !== 'all' ? scope : null);
@@ -184,7 +188,7 @@ export default function Page() {
   const share = async it => await gate([it]) && run(async () => setSharing({ name: it.name, url: it.url || await acc(it.acc).drv.share(it) }));
   const logout = async () => {
     if (me && !await ask({ title: 'Đăng xuất? Liên kết kho trên máy này sẽ bị xóa (hãy lưu lên đám mây trước).', danger: true })) return;
-    await db?.auth.signOut(); sessionStorage.clear(); localStorage.removeItem('vault'); localStorage.removeItem('guest'); put({ pw: '', fav: [], locks: [] });
+    await db?.auth.signOut(); sessionStorage.clear(); localStorage.removeItem('vault'); localStorage.removeItem('device'); localStorage.removeItem('guest'); put({ pw: '', fav: [], locks: [] });
     setTimeout(() => location.reload(), 100);
   };
   const external = async (it, mode) => await gate([it]) && run(async () => {
