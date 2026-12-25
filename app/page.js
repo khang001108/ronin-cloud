@@ -5,9 +5,11 @@ import QR from 'qrcode';
 import * as drivers from '../lib/drivers';
 import Thumb from './thumb';
 import Dialog from './dialog';
+import Viewer from './viewer';
+import 'highlight.js/styles/github-dark.css';
 import { seal, unseal } from '../lib/vault';
 import { LANGS, tr } from '../lib/i18n';
-const VERSION = '14.0.0';
+const VERSION = '16.0.0';
 const hash = async p => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ronin:' + p)))].map(b => b.toString(16).padStart(2, '0')).join('');
 
 const KINDS = { all: ['Tất cả', I.HardDrive], image: ['Hình ảnh', I.Image, /\.(jpe?g|png|gif|webp|bmp)$/i], video: ['Video', I.Film, /\.(mp4|webm|mov|mkv|avi)$/i], doc: ['Tài liệu', I.FileText, /\.(pdf|docx?|xlsx?|pptx?|txt|csv)$/i], other: ['', I.Archive], recent: ['', I.Clock], fav: ['', I.Star] };
@@ -130,7 +132,7 @@ export default function Page() {
   });
   const open = it => {
     if (it.dir) return setPath([...path, it]);
-    if (KINDS.image[2].test(it.name) && !it.url) return run(async () => setModal({ img: URL.createObjectURL(await acc(it.acc).drv.blob(it)) }));
+    if (!it.url) return setDoc(it);
     download([it]);
   };
   const share = it => run(async () => { const url = await acc(it.acc).drv.share(it); setModal({ url, qr: await QR.toDataURL(url, { width: 240 }) }); });
@@ -155,6 +157,7 @@ export default function Page() {
   const renameAcc = async a => { const n = await ask({ title: t('newname'), value: a.label }); if (n) setAccs(x => x.map(y => y === a ? { ...a, label: n, cred: { ...a.cred, name: n } } : y)); };
   const drop = async a => { if (await ask({ title: `${t('disconnect')}: ${a.label}?`, danger: true })) { setAccs(x => x.filter(y => y !== a)); pick('all'); } };
   const pick = k => { setScope(k); setPath([]); setSel([]); setView('files'); setMenu(false); };
+  const [doc, setDoc] = useState();
   const [tree, setTree] = useState([]);
   const scan = async () => setTree((await Promise.all(accs.map(async a => (await (a.drv.all?.() ?? a.drv.list(''))).map(i => ({ ...i, acc: a.key, key: a.key + i.id }))))).flat());
   const go = v => { setView(v); setMenu(false); if (v === 'set') setDraft(cfg); if (v === 'stats') run(scan); };
@@ -255,6 +258,8 @@ export default function Page() {
       <Btn icon={I.X} label="Đóng" onClick={() => setModal()} />
       {modal.img ? <img src={modal.img} alt="Xem trước" /> : <><img src={modal.qr} alt="Mã QR" /><input readOnly value={modal.url} onFocus={e => e.target.select()} /><Btn icon={I.Copy} label="Sao chép" className="primary" onClick={() => navigator.clipboard.writeText(modal.url)}>Sao chép link</Btn></>}
     </div></div>}
+    {doc && acc(doc.acc) && <Viewer key={doc.key} item={doc} drv={acc(doc.acc).drv} ask={ask} onClose={() => setDoc()} onDownload={() => download([doc])}
+      onSave={!ro && acc(doc.acc).cred.type === 'mega' ? file => { const to = acc(doc.acc).drv, parent = dir?.id || ''; setDoc(); act(async () => { await to.upload(parent, file, () => {}); await to.remove(doc); }); } : undefined} />}
     {box && <Dialog key={box.title} {...box} t={t} />}
   </div>;
 }

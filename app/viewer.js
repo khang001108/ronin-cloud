@@ -1,0 +1,70 @@
+'use client';
+import { useEffect, useState } from 'react';
+import { X, Download, Pencil, Save, Loader2, ExternalLink } from 'lucide-react';
+
+const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', svg: 'image/svg+xml', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mkv: 'video/x-matroska', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4', flac: 'audio/flac', pdf: 'application/pdf' };
+const CODE = /^(txt|md|log|csv|json|xml|html?|css|jsx?|tsx?|py|c|h|cpp|hpp|cs|java|ino|lua|php|sql|sh|bat|ps1|ini|cfg|yml|yaml|toml|go|rs|kt|swift|rb|vb|asm|gcode|nc|st|jad|mf|env)$/;
+const esc = s => String(s).replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`);
+const page = body => `<meta charset="utf-8"><style>body{font:14px system-ui,sans-serif;background:#fff;color:#111;padding:12px}table{border-collapse:collapse;margin-bottom:20px}td{border:1px solid #ccc;padding:3px 8px;white-space:pre}img{max-width:100%}section{border:1px solid #ccc;border-radius:8px;padding:12px;margin-bottom:12px}</style>${body}`;
+
+async function read(blob, ext) {
+  if (MIME[ext]) return { kind: MIME[ext].split('/')[0], url: URL.createObjectURL(new Blob([blob], { type: MIME[ext] })) };
+  if (ext === 'docx') { const m = (await import('mammoth')).default; return { kind: 'doc', html: page((await m.convertToHtml({ arrayBuffer: await blob.arrayBuffer() })).value) }; }
+  if (ext === 'xlsx') {
+    const X = (await import('exceljs')).default, wb = new X.Workbook();
+    await wb.xlsx.load(await blob.arrayBuffer());
+    let out = '';
+    wb.eachSheet(ws => { out += `<h3>${esc(ws.name)}</h3><table>`; ws.eachRow({ includeEmpty: true }, r => { out += '<tr>'; for (let i = 1; i <= ws.columnCount; i++) out += `<td>${esc(r.getCell(i).text)}</td>`; out += '</tr>'; }); out += '</table>'; });
+    return { kind: 'doc', html: page(out) };
+  }
+  if (ext === 'pptx') {
+    const zip = await (await import('jszip')).default.loadAsync(blob);
+    const names = Object.keys(zip.files).filter(n => /^ppt\/slides\/slide\d+\.xml$/.test(n)).sort((a, b) => a.match(/\d+/)[0] - b.match(/\d+/)[0]);
+    let out = '';
+    for (const [i, n] of names.entries()) {
+      const xml = new DOMParser().parseFromString(await zip.file(n).async('string'), 'application/xml');
+      out += `<section><b>${i + 1}</b>${[...xml.getElementsByTagName('a:p')].map(p => `<p>${esc(p.textContent)}</p>`).join('')}</section>`;
+    }
+    return { kind: 'doc', html: page(out) };
+  }
+  if (ext === 'zip' || ext === 'jar') {
+    const zip = await (await import('jszip')).default.loadAsync(blob);
+    return { kind: 'doc', html: page(Object.keys(zip.files).map(esc).join('<br>')) };
+  }
+  if (CODE.test(ext) && blob.size < 2e6) {
+    const text = await blob.text(), hl = (await import('highlight.js/lib/common')).default;
+    const lang = { ino: 'cpp', h: 'cpp', hpp: 'cpp', htm: 'xml', html: 'xml' }[ext] || ext;
+    return { kind: 'code', text, html: hl.getLanguage(lang) && text.length < 3e5 ? hl.highlight(text, { language: lang }).value : esc(text) };
+  }
+  return { kind: 'none' };
+}
+
+export default function Viewer({ item, drv, onSave, onClose, onDownload, ask }) {
+  const [data, setData] = useState(), [edit, setEdit] = useState(), [error, setError] = useState('');
+  const ext = item.name.split('.').pop().toLowerCase();
+  useEffect(() => {
+    let url, off = false;
+    drv.blob(item).then(b => read(b, ext)).then(d => { url = d.url; if (off) url && URL.revokeObjectURL(url); else setData(d); }).catch(e => setError(e.message));
+    return () => { off = true; if (url) URL.revokeObjectURL(url); };
+  }, []);
+  const dirty = edit !== undefined && edit !== data?.text;
+  const close = async () => { if (!dirty || await ask({ title: `${item.name}: bỏ thay đổi?`, danger: true })) onClose(); };
+  return <div className="viewer">
+    <div className="vbar"><b>{item.name}</b>
+      {data?.kind === 'code' && onSave && (edit === undefined ? <button title="Sửa" onClick={() => setEdit(data.text)}><Pencil size={17} /></button> : <button title="Lưu" className="primary" disabled={!dirty} onClick={() => onSave(new File([edit], item.name))}><Save size={17} /></button>)}
+      {data?.url && <a className="btn" title="Mở tab mới" href={data.url} target="_blank" rel="noreferrer" hidden={ext === 'svg'}><ExternalLink size={17} /></a>}
+      <button title="Tải xuống" onClick={onDownload}><Download size={17} /></button>
+      <button title="Đóng" onClick={close}><X size={17} /></button>
+    </div>
+    <div className="vbody">
+      {error ? <p>{error}</p> : !data ? <Loader2 className="spin" size={40} />
+        : data.kind === 'image' ? <img src={data.url} alt={item.name} />
+        : data.kind === 'video' ? <video src={data.url} controls autoPlay />
+        : data.kind === 'audio' ? <audio src={data.url} controls autoPlay />
+        : data.kind === 'application' ? <iframe src={data.url} title={item.name} />
+        : data.kind === 'doc' ? <iframe sandbox="" srcDoc={data.html} title={item.name} />
+        : data.kind === 'code' ? (edit === undefined ? <pre><code className="hljs" dangerouslySetInnerHTML={{ __html: data.html }} /></pre> : <textarea value={edit} spellCheck={false} onChange={e => setEdit(e.target.value)} />)
+        : <p>Chưa xem được định dạng này, hãy tải xuống.</p>}
+    </div>
+  </div>;
+}
