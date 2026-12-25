@@ -1,0 +1,1 @@
+package javax.microedition.lcdui; public class List extends Displayable { public static final Command SELECT_COMMAND=null; public List(String t,int type){} public int append(String s,Image i){return 0;} public int getSelectedIndex(){return 0;} }
