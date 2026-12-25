@@ -3,7 +3,7 @@ import { T } from '../lib/tx';
 import { useEffect, useRef, useState } from 'react';
 import { db } from '../lib/supa';
 import * as I from 'lucide-react';
-import { pack, unpack } from '../lib/vault';
+import { syncKey } from '../lib/vault';
 
 const toEmail = async name => name.includes('@') ? name : 'u' + [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(name.toLowerCase())))].slice(0, 16).map(b => b.toString(16).padStart(2, '0')).join('') + '@ronin-share.app';
 const Ava = ({ p }) => (p?.avatar ? <img className="ava" src={p.avatar} alt="" /> : <span className="ava">{p?.name?.[0]?.toUpperCase()}</span>);
@@ -50,6 +50,7 @@ export default function Social({ view, send, onSent, creds, onPull, ask, say, on
       const email = await toEmail(name), password = 'ronin#' + raw;
       let r = await (signup ? db.auth.signUp({ email, password, options: { data: { name } } }) : db.auth.signInWithPassword({ email, password }));
       if (r.error && !signup) { const old = await db.auth.signInWithPassword({ email, password: raw }); if (!old.error) r = old; }
+      if (r.data?.session) { localStorage.setItem('sync', await syncKey(raw, r.data.user.id)); localStorage.setItem('syncUser', r.data.user.id); }
       say(r.error ? r.error.message : signup && !r.data.session ? 'Hãy tắt Confirm email trong Supabase' : 'Thành công');
     } catch (err) { say(err.message); }
   }}>
@@ -81,26 +82,15 @@ export default function Social({ view, send, onSent, creds, onPull, ask, say, on
     ok(await db.from('profiles').update({ avatar: c.toDataURL('image/jpeg', 0.8) }).eq('id', me)); load();
   };
   const secret = async title => (await ask({ title, fields: [['p', T('Mật khẩu'), 'password']] }))?.p;
-  const password = async () => { const p = await secret('Mật khẩu đăng nhập mới'); if (p) { ok(await db.auth.updateUser({ password: 'ronin#' + p })); say('Đã đổi'); } };
-  const push = async () => {
-    const p = await secret('Mật khẩu mã hóa liên kết');
-    if (!p) return;
-    ok(await db.from('vaults').upsert({ user_id: me, data: await pack(p, creds) })); say('Đã lưu lên đám mây');
-  };
-  const pull = async () => {
-    const row = ok(await db.from('vaults').select('data').maybeSingle());
-    if (!row) return say('Chưa có dữ liệu');
-    const p = await secret('Mật khẩu mã hóa liên kết');
-    if (p) unpack(p, row.data).then(onPull).catch(() => say('Sai mật khẩu'));
-  };
+  const password = async () => { const p = await secret('Mật khẩu đăng nhập mới'); if (p) { ok(await db.auth.updateUser({ password: 'ronin#' + p })); localStorage.setItem('sync', await syncKey(p, me)); dispatchEvent(new Event('ronin-sync')); say('Đã đổi'); } };
   const File_ = ({ f }) => <a className="btn" href={/^https:\/\/(mega\.nz|www\.dropbox\.com)\//.test(f.url) ? f.url : undefined} target="_blank" rel="noreferrer">{f.dir ? <I.Folder size={17} className="folder" /> : <I.File size={17} />}{f.name}</a>;
 
   return <>
     {view === 'me' && mine && <div className="card login"><Ava p={mine} /><b>{mine.name}</b>
       <label className="btn"><I.Camera size={17} />{T('Đổi ảnh')}<input type="file" accept="image/*" hidden onChange={e => e.target.files[0] && avatar(e.target.files[0])} /></label>
       <button onClick={rename}><I.Pencil size={17} />{T('Đổi tên')}</button><button onClick={password}><I.KeyRound size={17} />{T('Đổi mật khẩu')}</button>
-      <button onClick={push}><I.CloudUpload size={17} />{T('Lưu liên kết kho')}</button><button onClick={async () => { if (await ask({ title: T('Xóa tài khoản vĩnh viễn?'), danger: true })) { ok(await db.rpc('delete_me')); await db.auth.signOut(); location.reload(); } }}><I.UserX size={17} />{T('Xóa tài khoản')}</button>
-      <button onClick={pull}><I.CloudDownload size={17} />{T('Tải liên kết về máy này')}</button>
+      <button onClick={async () => { if (await ask({ title: T('Xóa tài khoản vĩnh viễn?'), danger: true })) { ok(await db.rpc('delete_me')); await db.auth.signOut(); location.reload(); } }}><I.UserX size={17} />{T('Xóa tài khoản')}</button>
+      
 </div>}
     {view === 'shared' && <ul>{msgs.filter(m => m.to_id === me && m.file).reverse().map(m => <li key={m.id}><Ava p={people[m.from_id]} /><span className="grow"><File_ f={m.file} /></span><small><I.Eye size={13} /> {people[m.from_id]?.name}</small></li>)}</ul>}
     {view === 'friends' && <div className="chat">

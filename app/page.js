@@ -10,12 +10,13 @@ import Viewer from './viewer';
 import Editor from './editor';
 import Social from './social';
 import Links from './links';
+import Sync, { same } from './sync';
 import { db } from '../lib/supa';
 import 'highlight.js/styles/github-dark.css';
 import { keep, recall } from '../lib/device';
 import { seal, unseal, pack, unpack } from '../lib/vault';
 import { LANGS, tr } from '../lib/i18n';
-const VERSION = '23.0.0';
+const VERSION = '24.1.0';
 const hash = async p => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ronin:' + p)))].map(b => b.toString(16).padStart(2, '0')).join('');
 
 const KINDS = { all: ['Tất cả', I.HardDrive], image: ['Hình ảnh', I.Image, /\.(jpe?g|png|gif|webp|bmp)$/i], video: ['Video', I.Film, /\.(mp4|webm|mov|mkv|avi)$/i], doc: ['Tài liệu', I.FileText, /\.(pdf|docx?|xlsx?|pptx?|txt|csv)$/i], other: ['', I.Archive], recent: ['', I.Clock], fav: ['', I.Star] };
@@ -51,6 +52,10 @@ export default function Page() {
     return { key: cred.type + (cred.email || cred.token?.slice(-8) || ''), label: cred.name || cred.email || SRC[cred.type], cred, drv, quota: await drv.quota?.() };
   };
   const failed = useRef([]);
+  const applyCloud = list => {
+    setAccs(x => x.filter(a => a.cred.env || list.some(c => same(c, a.cred))).map(a => { const c = list.find(c => same(c, a.cred)); return c ? { ...a, cred: c, label: c.name || c.email || a.label } : a; }));
+    restore(list.filter(c => !accs.some(a => same(c, a.cred))));
+  };
   const merge = add => setAccs(x => [...x.filter(y => !add.some(a => a.key === y.key)), ...add]);
   const cloud = async () => {
     const { on } = await fetch('/api/accounts').then(r => r.json()).catch(() => ({}));
@@ -63,8 +68,9 @@ export default function Page() {
     const list = await r.json();
     run(async () => merge(await Promise.all(list.map(c => open1({ ...c, type: 'mega', env: true })))));
   };
+  const loaded = useRef(false);
   const restore = list => run(async () => {
-    failed.current = list;
+    loaded.current = true; failed.current = list;
     const res = await Promise.allSettled(list.map(open1));
     merge(res.filter(r => r.status === 'fulfilled').map(r => r.value));
     failed.current = list.filter((c, i) => res[i].status === 'rejected');
@@ -91,7 +97,7 @@ export default function Page() {
   const ready = !!cfg;
   useEffect(() => { if (ready && !locked) cloud(); }, [ready, locked]);
   useEffect(() => {
-    if (!cfg || locked || busy) return;
+    if (!cfg || locked || busy || (!loaded.current && !accs.length)) return;
     if (cfg.pw && pass) { seal(pass, JSON.parse(creds)); sessionStorage.removeItem('accs'); localStorage.removeItem('device'); }
     else if (!cfg.pw) { localStorage.removeItem('vault'); sessionStorage.removeItem('accs'); keep(creds).catch(e => say(e.message)); }
   }, [creds, pass, cfg?.pw, busy]);
@@ -190,8 +196,8 @@ export default function Page() {
   };
   const share = async it => await gate([it]) && run(async () => setSharing({ name: it.name, url: it.url || await acc(it.acc).drv.share(it) }));
   const logout = async () => {
-    if (me && !await ask({ title: 'Đăng xuất? Liên kết kho trên máy này sẽ bị xóa (hãy lưu lên đám mây trước).', danger: true })) return;
-    await db?.auth.signOut(); sessionStorage.clear(); localStorage.removeItem('vault'); localStorage.removeItem('device'); localStorage.removeItem('guest'); put({ pw: '', fav: [], locks: [] });
+    if (me && !await ask({ title: 'Đăng xuất? Liên kết kho trên máy này sẽ bị xóa (đăng nhập lại để lấy về).', danger: true })) return;
+    await db?.auth.signOut(); sessionStorage.clear(); localStorage.removeItem('vault'); localStorage.removeItem('device'); localStorage.removeItem('guest'); ['sync', 'syncUser', 'synced'].forEach(k => localStorage.removeItem(k)); loaded.current = false; failed.current = []; setAccs([]); put({ pw: '', fav: [], locks: [] });
     setTimeout(() => location.reload(), 100);
   };
   const external = async (it, mode) => await gate([it]) && run(async () => {
@@ -320,6 +326,7 @@ export default function Page() {
     </aside>
     <main onContextMenu={e => { if (e.target.closest('input,textarea')) return; e.preventDefault(); if (view === 'files') setCtx({ x: e.clientX, y: e.clientY }); }} className={drag ? 'drag' : ''} onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={e => { e.preventDefault(); setDrag(false); upload([...e.dataTransfer.files]); }}>
       <Social view={view} send={send} onSent={() => setSend()} creds={accs.filter(a => !a.cred.env).map(a => a.cred)} onPull={restore} ask={ask} say={say} onProfile={setMe} notify={notify} />
+      <Sync creds={creds} ready={!busy && loaded.current} apply={applyCloud} ask={ask} say={say} />
       <Links view={view} item={sharing} onClose={() => setSharing()} ask={ask} say={say} />
       {['friends', 'shared', 'me', 'links'].includes(view) ? null : view === 'set' ? <section className="settings" data-tab={tab}>
         <div className="tabs">{[['ui', I.Palette, T('Giao diện')], ['sec', I.ShieldCheck, T('Bảo mật')], ['store', I.Database, T('Lưu trữ')], ['about', I.Info, T('Thông tin')]].map(([k, C, l]) => <button key={k} type="button" className={tab === k ? 'primary' : ''} onClick={() => setTab(k)}><C size={16} />{l}</button>)}</div>
@@ -339,7 +346,7 @@ export default function Page() {
           <button className="primary">{t('save')}</button><small>{t('note')}. {t('auto')}.</small></form>
         <div data-g="about" className="card"><span><I.Info size={18} />{t('about')}</span>Ronin Share · V{VERSION}<small>© 2026 Ronin. All rights reserved.</small></div>
       </section> : view === 'storage' ? <>
-        <div className="bar"><h2 className="grow">{t('pool')}</h2><Btn icon={grid ? I.List : I.LayoutGrid} label="View" onClick={() => setGrid(!grid)} /><Btn icon={I.Plus} label={t('add')} className="primary" onClick={addAccount} /></div>
+        <div className="bar"><h2 className="grow">{t('pool')}</h2><Btn icon={grid ? I.List : I.LayoutGrid} label="View" onClick={() => setGrid(!grid)} /><Btn icon={I.RefreshCw} label="Đồng bộ" onClick={() => (me ? dispatchEvent(new Event('ronin-pull')) : go('me'))} /><Btn icon={I.Plus} label={t('add')} className="primary" onClick={addAccount} /></div>
         <div className={grid ? 'cats' : 'rows'}>{[{ key: 'all', label: t('pool'), quota: total }, ...sorted].map(a => <div key={a.key} className="acccard">{card(a.key, a.key === 'all' ? I.Layers : I.Database, a.label, a.quota)}
           {a.key !== 'all' && <div><Btn icon={I.Pencil} label={t('newname')} onClick={() => renameAcc(a)} /><Btn icon={I.Unplug} label={t('disconnect')} onClick={() => drop(a)} /></div>}</div>)}</div>
       </> : view === 'trash' ? <ul>{bin.map(f => <li key={f.key}><I.File size={18} /><span className="name">{f.name}<small className="meta">{acc(f.acc)?.label.split('@')[0]} {size(f.size)}</small></span>

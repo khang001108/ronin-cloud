@@ -101,3 +101,5 @@ aside .store{align-items:flex-start}.store>span{flex:1;display:grid;gap:4px;text
 button,.btn,li,.card{transition:transform .15s,background .2s,box-shadow .2s,border-color .2s}button:active,.btn:active{transform:scale(.92)}.grid li:active,.grid li.held,button.card:active{transform:scale(.96)}
 @keyframes pop{from{opacity:0;transform:translateY(14px) scale(.96)}}.ctx,.modal>*,.toast,.panel{animation:pop .18s ease-out}.grid li,.cats>*{animation:pop .25s ease-out backwards}
 .ntitle{border:0;background:none;font-size:26px;font-weight:700;padding:14px 18px;outline:0}.nbody{flex:1;overflow:auto;padding:0 18px 18px;outline:0;line-height:1.6;-webkit-user-select:text;user-select:text;overflow-wrap:anywhere}.nbody:empty::before{content:attr(data-ph);opacity:.45}.ntools{padding:8px;border-top:1px solid var(--line);margin:0}.ntools input{width:42px;padding:4px}
+.lucide-message-circle{color:#06b6d4}.lucide-users{color:#8b5cf6}.lucide-circle-user-round{color:#22c55e}.lucide-trash{color:#ef4444}.lucide-refresh-cw{color:#0ea5e9}
+aside button.on .lucide,.primary .lucide{color:inherit}
