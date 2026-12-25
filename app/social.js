@@ -23,7 +23,7 @@ export default function Social({ view, send, onSent, creds, onPull, ask, say, on
     setPeople(Object.fromEntries(ok(await db.from('profiles').select('*').in('id', ids)).map(p => [p.id, p])));
     setFriends(f.data); setMsgs(ok(m).reverse());
     const top = m.data.at(-1);
-    if (top && last.current !== undefined && top.id > last.current && top.to_id === me) { say(T('Tin nhắn mới')); notify(T('Tin nhắn mới')); }
+    if (top && last.current !== undefined && top.id > last.current && top.to_id === me) { say(T('Tin nhắn mới')); notify(T('Tin nhắn mới'), 'message'); }
     last.current = top?.id || 0;
   }
   useEffect(() => {

@@ -10,13 +10,15 @@ import Viewer from './viewer';
 import Editor from './editor';
 import Social from './social';
 import Links from './links';
+import IconPick from './iconpick';
+import './iconsets.css';
 import Sync, { same } from './sync';
 import { db } from '../lib/supa';
 import 'highlight.js/styles/github-dark.css';
 import { keep, recall } from '../lib/device';
 import { seal, unseal, pack, unpack } from '../lib/vault';
 import { LANGS, tr } from '../lib/i18n';
-const VERSION = '24.3.0';
+const VERSION = '25.0.0';
 const hash = async p => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ronin:' + p)))].map(b => b.toString(16).padStart(2, '0')).join('');
 
 const KINDS = { all: ['Tất cả', I.HardDrive], image: ['Hình ảnh', I.Image, /\.(jpe?g|png|gif|webp|bmp)$/i], video: ['Video', I.Film, /\.(mp4|webm|mov|mkv|avi)$/i], doc: ['Tài liệu', I.FileText, /\.(pdf|docx?|xlsx?|pptx?|txt|csv)$/i], other: ['', I.Archive], recent: ['', I.Clock], fav: ['', I.Star] };
@@ -39,7 +41,10 @@ export default function Page() {
   const t = tr(cfg?.lang || 'vi'), ro = cfg?.mode === 'read', put = o => setCfg(c => ({ ...c, ...o }));
   const ask = o => new Promise(done => setBox({ ...o, done: v => { setBox(); done(v); } }));
   const say = m => { setToast(err(m)); setTimeout(() => setToast(''), 4000); };
-  const notify = async body => { if (window.Notification?.permission === 'granted') (await navigator.serviceWorker.ready).showNotification('Ronin Share', { body, icon: '/icon-192.png' }); };
+  const [log, setLog] = useState([]), [picking, setPicking] = useState();
+  useEffect(() => setLog(JSON.parse(localStorage.getItem('log') || '[]')), []);
+  const logit = (action, name) => setLog(l => { const n = [{ at: Date.now(), action, name }, ...l].slice(0, 300); localStorage.setItem('log', JSON.stringify(n)); return n; });
+  const notify = async (body, kind) => { if (cfg?.noti?.[kind] !== false && window.Notification?.permission === 'granted') (await navigator.serviceWorker.ready).showNotification('Ronin Share', { body, icon: '/icon-192.png' }); };
 
   setLang(cfg?.lang);
   async function run(fn) {
@@ -91,8 +96,8 @@ export default function Page() {
   useEffect(() => {
     if (!cfg) return;
     localStorage.setItem('cfg', JSON.stringify(cfg));
-    Object.assign(document.documentElement.dataset, { theme: cfg.theme, color: cfg.color, layout: cfg.layout, icons: cfg.icons }); document.documentElement.lang = cfg.lang;
-  }, [cfg]);
+    Object.assign(document.documentElement.dataset, (({ theme, color, layout, icons, pack }) => ({ theme, color, layout, icons, pack: pack || 'lucide' }))(view === 'set' && draft.theme ? draft : cfg)); document.documentElement.lang = cfg.lang;
+  }, [cfg, draft, view]);
   // Giữ phiên: có mật khẩu web thì mã hóa vào localStorage, không thì chỉ giữ trong tab
   const creds = JSON.stringify([...accs.filter(a => !a.cred.env).map(a => a.cred), ...failed.current.filter(c => !accs.some(a => a.cred.type === c.type && a.cred.email === c.email && a.cred.token === c.token))]);
   const ready = !!cfg;
@@ -121,7 +126,7 @@ export default function Page() {
   const quotas = async () => {
     const next = await Promise.all(accs.map(async a => ({ ...a, quota: await a.drv.quota?.() })));
     setAccs(next);
-    next.filter(a => a.quota && a.quota[0] / a.quota[1] > 0.9).forEach(a => { say(t('full') + ': ' + a.label); notify(t('full') + ': ' + a.label); });
+    next.filter(a => a.quota && a.quota[0] / a.quota[1] > 0.9).forEach(a => { say(t('full') + ': ' + a.label); notify(t('full') + ': ' + a.label, 'full'); });
   };
   const act = fn => run(async () => { await fn(); setSel([]); await quotas(); });
   const save = (blob, name) => { const u = URL.createObjectURL(blob); Object.assign(document.createElement('a'), { href: u, download: name }).click(); setTimeout(() => URL.revokeObjectURL(u), 60000); };
@@ -137,24 +142,25 @@ export default function Page() {
           key += '/' + part;
           into = made[key] ||= await to.drv.mkdir(into, part);
         }
-        if (!(await to.drv.list(into)).some(y => !y.dir && y.name === f.name && y.size === f.size)) await to.drv.upload(into, f, p => set({ p, speed: f.size * p / Math.max(0.1, (Date.now() - start) / 1000) })); set({ p: 1 }); to.quota[0] += f.size; break; }
+        if (!(await to.drv.list(into)).some(y => !y.dir && y.name === f.name && y.size === f.size)) await to.drv.upload(into, f, p => set({ p, speed: f.size * p / Math.max(0.1, (Date.now() - start) / 1000) })); set({ p: 1 }); logit('Tải lên', f.name); to.quota[0] += f.size; break; }
       catch (e) { if (n < 3) { await new Promise(r => setTimeout(r, n * 3000)); continue; } set({ fail: true }); throw e; }
     }
-    notify(`${t('up')}: ${t('done')} (${files.length})`);
+    notify(`${t('up')}: ${t('done')} (${files.length})`, 'upload');
   });
   const download = async list => await gate(list) && run(async () => {
+    logit('Tải xuống', list.map(i => i.name).join(', '));
     const id = crypto.randomUUID(), end = o => setJobs(j => j.map(x => x.id === id ? { ...x, ...o } : x));
     setJobs(j => [{ id, name: list[0].name, down: true }, ...j]); setPanel(2);
     try {
     const a = list[0];
-    if (list.length === 1 && !a.dir) { if (a.url) window.open(a.url, '_blank', 'noopener'); else { save(await acc(a.acc).drv.blob(a), a.name); notify(t('done') + ': ' + a.name); } return; }
+    if (list.length === 1 && !a.dir) { if (a.url) window.open(a.url, '_blank', 'noopener'); else { save(await acc(a.acc).drv.blob(a), a.name); notify(t('done') + ': ' + a.name, 'download'); } return; }
     const zip = new (await import('jszip')).default();
     const add = async (it, z, drv) => {
       if (it.dir) { const f = z.folder(it.name); for (const c of await drv.list(it.id)) await add(c, f, drv); }
       else z.file(it.url ? it.name + '.url' : it.name, it.url ? '[InternetShortcut]\nURL=' + it.url : await drv.blob(it));
     };
     for (const it of list) await add(it, zip, acc(it.acc).drv);
-    save(await zip.generateAsync({ type: 'blob' }), 'Ronin-files.zip'); notify(t('done'));
+    save(await zip.generateAsync({ type: 'blob' }), 'Ronin-files.zip'); notify(t('done'), 'download');
     } catch (e) { end({ fail: true }); throw e; } finally { end({ p: 1 }); }
   });
   const locks = cfg?.locks || [];
@@ -174,7 +180,7 @@ export default function Page() {
         const step = (part, name = it.name) => set({ p: (i + Math.min(part, 0.99)) / list.length, note: `${i + 1}/${list.length} · ${name}` });
         step(0); await fn(it, step);
       }
-      set({ p: 1, note: '' }); notify(`${title}: ${t('done')}`);
+      set({ p: 1, note: '' }); logit(title, list.map(i => i.name).join(', ')); notify(`${title}: ${t('done')}`, 'task');
     } catch (e) { set({ fail: true }); throw e; }
   };
   const runPaste = job => act(async () => {
@@ -224,10 +230,11 @@ export default function Page() {
   const open = async it => {
     if (!await gate([it])) return;
     if (it.dir) return setPath([...path, it]);
+    logit('Mở', it.name);
     if (!it.url) return setDoc({ ...it, parent: it.parent ?? (dir?.id || '') });
     download([it]);
   };
-  const share = async it => await gate([it]) && run(async () => setSharing({ name: it.name, url: it.url || await acc(it.acc).drv.share(it) }));
+  const share = async it => await gate([it]) && run(async () => (logit('Chia sẻ', it.name), setSharing)({ name: it.name, url: it.url || await acc(it.acc).drv.share(it) }));
   const logout = async () => {
     if (me && !await ask({ title: 'Đăng xuất? Liên kết kho trên máy này sẽ bị xóa (đăng nhập lại để lấy về).', danger: true })) return;
     await db?.auth.signOut(); sessionStorage.clear(); localStorage.removeItem('vault'); localStorage.removeItem('device'); localStorage.removeItem('guest'); ['sync', 'syncUser', 'synced'].forEach(k => localStorage.removeItem(k)); loaded.current = false; failed.current = []; setAccs([]); put({ pw: '', fav: [], locks: [] });
@@ -241,13 +248,13 @@ export default function Page() {
     const b = await createImageBitmap(blob), c = document.createElement('canvas'); c.width = b.width; c.height = b.height; c.getContext('2d').drawImage(b, 0, 0);
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': await new Promise(r => c.toBlob(r, 'image/png')) })]); say('Đã sao chép ảnh');
   });
-  const rename = async it => { if (readOnly([it])) return; if (!await gate([it])) return; const n = await ask({ title: t('newname'), value: it.name }); if (n) act(() => acc(it.acc).drv.rename(it, n)); };
+  const rename = async it => { if (readOnly([it])) return; if (!await gate([it])) return; const n = await ask({ title: t('newname'), value: it.name }); if (n) act(async () => { await acc(it.acc).drv.rename(it, n); logit('Đổi tên', `${it.name} → ${n}`); }); };
   const remove = async (list, hard) => { if (!readOnly(list) && await gate(list) && await ask({ title: `${t('confirm')} (${list.length})`, danger: true })) act(async () => {
     await task(T('Xóa'), list, async it => { await acc(it.acc).drv.remove(it, hard); setItems(x => x.filter(i => i.key !== it.key)); });
     setSel([]);
     if (view === 'stats') await scan();
   }); };
-  const mkdir = async () => { const n = await ask({ title: t('fname'), value: '' }); if (n) act(() => target.drv.mkdir(dir?.id || '', n)); };
+  const mkdir = async () => { const n = await ask({ title: t('fname'), value: '' }); if (n) act(async () => { await target.drv.mkdir(dir?.id || '', n); logit('Tạo thư mục', n); }); };
   const addLink = async () => {
     const url = await ask({ title: t('paste'), value: '' });
     if (!/^https?:\/\//i.test(url || '')) return;
@@ -269,7 +276,7 @@ export default function Page() {
     setCred(picFor.current, { icon: c.toDataURL('image/jpeg', 0.8) });
   };
   const editAcc = (a, e) => setCtx({ x: e.clientX, y: e.clientY, list: [[I.Pencil, t('newname'), () => renameAcc(a)],
-    [I.Smile, 'Chọn icon', async () => { const icon = await ask({ title: a.label, choices: Object.fromEntries(['💾', '🎮', '🎬', '🖼️', '🎵', '💼', '🏠', '🔥', '⭐', '🚀'].map(x => [x, x])) }); if (icon) setCred(a, { icon }); }],
+    [I.Smile, 'Chọn icon', () => setPicking(a)],
     [I.ImageUp, 'Đổi ảnh', () => { picFor.current = a; document.getElementById('accimg').click(); }],
     [I.Pin, a.cred.pin ? 'Bỏ ghim' : 'Ghim lên đầu', () => setCred(a, { pin: !a.cred.pin })],
     [I.Star, a.cred.star ? 'Bỏ yêu thích' : 'Yêu thích', () => setCred(a, { star: !a.cred.star })],
@@ -319,6 +326,7 @@ export default function Page() {
     addEventListener('beforeunload', warn);
     return () => { removeEventListener('beforeunload', warn); lock?.release(); };
   }, [working]);
+  useEffect(() => { if (kind !== 'all' && !busy) scan().catch(() => {}); }, [kind, accs, busy]);
   // Nút Back của điện thoại: đóng popup, lên thư mục cha, về Tổng quan rồi mới thoát
   const back = useRef();
   back.current = () => {
@@ -347,12 +355,13 @@ export default function Page() {
   const favs = cfg.fav || [];
   const home = scope === 'all' && !path.length && kind === 'all' && !q;
   const sorted = [...accs].sort((a, b) => !!b.cred.pin - !!a.cred.pin || !!b.cred.star - !!a.cred.star);
-  const shown = items.filter(i => !home && i.name.toLowerCase().includes(q.toLowerCase()) && (kind === 'all' || (kind === 'fav' ? favs.includes(i.id) : i.dir ? kind !== 'recent' : kind === 'recent' || catOf(i.name) === kind)))
+  const source = kind === 'all' ? items : tree.filter(i => kind === 'fav' || !i.dir);
+  const shown = source.filter(i => !home && i.name.toLowerCase().includes(q.toLowerCase()) && (kind === 'all' || (kind === 'fav' ? favs.includes(i.id) : i.dir ? kind !== 'recent' : kind === 'recent' || catOf(i.name) === kind)))
     .sort((a, b) => b.dir - a.dir || (kind !== 'recent' && sort === 'name' ? a.name.localeCompare(b.name) : kind === 'recent' ? b.date - a.date : b[sort] - a[sort]));
-  const picked = items.filter(i => sel.includes(i.key));
+  const picked = source.filter(i => sel.includes(i.key));
   const nav = (on, C, label, click) => <button key={label} title={label} className={on ? 'on' : ''} onClick={click}><C size={18} /><span>{label}</span></button>;
   const total = accs.reduce((n, a) => [n[0] + (a.quota?.[0] || 0), n[1] + (a.quota?.[1] || 0)], [0, 0]);
-  const card = (k, C, label, quota) => <button key={k} title={label} className={'card' + (scope === k ? ' sel' : '') + (quota && quota[0] / quota[1] > 0.9 ? ' high' : quota && quota[0] / quota[1] > 0.7 ? ' mid' : '')} onClick={() => pick(k)}><span>{acc(k)?.cred.icon ? (acc(k).cred.icon.startsWith('data:') ? <img className="ava" src={acc(k).cred.icon} alt="" /> : <span className="emo">{acc(k).cred.icon}</span>) : <C size={20} />}<b>{label}</b>{acc(k)?.cred.pin && <I.Pin size={14} />}{acc(k)?.cred.star && <I.Star size={14} />}</span><progress value={quota?.[0] || 0} max={quota?.[1] || 1} /><small>{size(quota?.[0]) || '0 B'} / {size(quota?.[1]) || '∞'}</small></button>;
+  const card = (k, C, label, quota) => <button key={k} title={label} className={'card' + (scope === k ? ' sel' : '') + (quota && quota[0] / quota[1] > 0.9 ? ' high' : quota && quota[0] / quota[1] > 0.7 ? ' mid' : '')} onClick={() => pick(k)}><span>{acc(k)?.cred.icon ? (acc(k).cred.icon.match(/^(data:|https:)/) ? <img className="ava" src={acc(k).cred.icon} alt="" /> : <span className="emo">{acc(k).cred.icon}</span>) : <C size={20} />}<b>{label}</b>{acc(k)?.cred.pin && <I.Pin size={14} />}{acc(k)?.cred.star && <I.Star size={14} />}</span><progress value={quota?.[0] || 0} max={quota?.[1] || 1} /><small>{size(quota?.[0]) || '0 B'} / {size(quota?.[1]) || '∞'}</small></button>;
   const files = tree.filter(i => !i.dir), seen = {};
   files.forEach(f => (seen[f.name + f.size] ||= []).push(f));
   const groups = [['big', I.Weight, [...files].sort((a, b) => b.size - a.size).slice(0, 10)], ['dup', I.Copy, Object.values(seen).flatMap(g => g.slice(1))], ['hollow', I.FolderX, tree.filter(i => i.empty)]];
@@ -374,21 +383,22 @@ export default function Page() {
       <div className="sidelogo"><I.Cloud />Ronin Share</div><hr />
       {Object.entries(KINDS).map(([k, [, C]]) => nav(view === 'files' && kind === k, C, t(k), () => { setKind(k); if (k === 'all') pick('all'); else go('files'); }))}
       <hr /><button className={'store' + (view === 'storage' ? ' on' : '')} onClick={() => go('storage')}><I.Layers size={18} /><span>{t('pool')}<progress value={total[0]} max={total[1] || 1} /><small>{size(total[0]) || '0 B'} / {size(total[1]) || '0 B'}</small></span></button>
-      <hr />{nav(view === 'friends', I.MessageCircle, T('Bạn bè'), () => go('friends'))}{nav(view === 'shared', I.Users, T('Bạn bè chia sẻ'), () => go('shared'))}{nav(view === 'me', I.CircleUserRound, T('Tài khoản'), () => go('me'))}
-      <hr />{nav(view === 'trash', I.Trash, T('Thùng rác'), () => { go('trash'); run(loadBin); })}{nav(view === 'stats', I.ChartPie, t('stats'), () => go('stats'))}{nav(panel > 0, I.ArrowUpDown, t('trans'), () => { setPanel(2); setMenu(false); })}{nav(view === 'set', I.Settings, t('set'), () => go('set'))}
+      <hr />{nav(view === 'friends', I.MessageCircle, T('Bạn bè'), () => go('friends'))}{nav(view === 'shared', I.Users, T('Bạn bè chia sẻ'), () => go('shared'))}{nav(view === 'log', I.History, 'Lịch sử', () => go('log'))}
+      <hr />{nav(view === 'trash', I.Trash, T('Thùng rác'), () => { go('trash'); run(loadBin); })}{nav(panel > 0, I.ArrowUpDown, t('trans'), () => { setPanel(2); setMenu(false); })}{nav(view === 'set', I.Settings, t('set'), () => go('set'))}
     </aside>
     <main onContextMenu={e => { if (e.target.closest('input,textarea')) return; e.preventDefault(); if (view === 'files') setCtx({ x: e.clientX, y: e.clientY }); }} className={drag ? 'drag' : ''} onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={e => { e.preventDefault(); setDrag(false); upload([...e.dataTransfer.files]); }}>
       <Social view={view} send={send} onSent={() => setSend()} creds={accs.filter(a => !a.cred.env).map(a => a.cred)} onPull={restore} ask={ask} say={say} onProfile={setMe} notify={notify} />
       <Sync creds={creds} ready={!busy && loaded.current} apply={applyCloud} ask={ask} say={say} />
       <Links view={view} item={sharing} onClose={() => setSharing()} ask={ask} say={say} />
       {['friends', 'shared', 'me', 'links'].includes(view) ? null : view === 'set' ? <section className="settings" data-tab={tab}>
-        <div className="tabs">{[['ui', I.Palette, T('Giao diện')], ['sec', I.ShieldCheck, T('Bảo mật')], ['store', I.Database, T('Lưu trữ')], ['about', I.Info, T('Thông tin')]].map(([k, C, l]) => <button key={k} type="button" className={tab === k ? 'primary' : ''} onClick={() => setTab(k)}><C size={16} />{l}</button>)}</div>
+        <div className="card wide" data-g="noti">{[['upload', 'Tải lên xong'], ['download', 'Tải xuống xong'], ['task', 'Sao chép, di chuyển, xóa'], ['message', 'Tin nhắn mới'], ['full', 'Kho sắp đầy']].map(([k, l]) => <label key={k} className="switch">{l}<input type="checkbox" role="switch" checked={cfg.noti?.[k] !== false} onChange={e => { put({ noti: { ...cfg.noti, [k]: e.target.checked } }); if (e.target.checked) window.Notification?.requestPermission(); }} /></label>)}</div>
+        <div className="tabs">{[['ui', I.Palette, T('Giao diện')], ['sec', I.ShieldCheck, T('Bảo mật')], ['store', I.Database, T('Lưu trữ')], ['noti', I.Bell, 'Thông báo'], ['about', I.Info, T('Thông tin')]].map(([k, C, l]) => <button key={k} type="button" className={tab === k ? 'primary' : ''} onClick={() => setTab(k)}><C size={16} />{l}</button>)}{['lang', 'theme', 'mode', 'color', 'layout', 'icons', 'pack'].some(k => draft[k] !== cfg[k]) && <button className="primary apply" onClick={() => { put({ lang: draft.lang, theme: draft.theme, mode: draft.mode, color: draft.color, layout: draft.layout, icons: draft.icons, pack: draft.pack }); setToast(tr(draft.lang)('applied')); setTimeout(() => setToast(''), 3000); }}><I.Check size={17} />{t('apply')}</button>}</div>
         <div className="card" data-g="store"><span><I.HardDriveDownload size={18} />{T('Sao lưu')}</span><button onClick={backup}><I.Download size={16} />{T('Xuất file')}</button><label className="btn"><I.Upload size={16} />{T('Nhập file')}<input type="file" hidden onChange={e => { if (e.target.files[0]) restoreFile(e.target.files[0]); e.target.value = ''; }} /></label></div>
-        {[['layout', I.LayoutDashboard, T('Bố cục'), { classic: 'Cổ điển', rounded: 'Bo tròn', compact: 'Gọn', glass: 'Kính mờ' }], ['icons', I.Shapes, T('Bộ icon'), { color: 'Màu', mono: 'Đơn sắc', thin: 'Nét mảnh', bold: 'Nét đậm', emoji: 'Hình ảnh (emoji)' }]].map(([k, C, label, opts]) => <label key={k} data-g="ui" className="card"><span><C size={18} />{label}</span><select value={cfg[k]} onChange={e => { put({ [k]: e.target.value }); setDraft(d => ({ ...d, [k]: e.target.value })); }}>{Object.entries(opts).map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select></label>)}
+        {[['layout', I.LayoutDashboard, T('Bố cục'), { classic: 'Cổ điển', rounded: 'Bo tròn', compact: 'Gọn', glass: 'Kính mờ' }], ['pack', I.Blocks, 'Thư viện icon', { lucide: 'Lucide', tabler: 'Tabler', ph: 'Phosphor', mdi: 'Material' }], ['icons', I.Shapes, T('Bộ icon'), { color: 'Màu', mono: 'Đơn sắc', thin: 'Nét mảnh', bold: 'Nét đậm', emoji: 'Hình ảnh (emoji)' }]].map(([k, C, label, opts]) => <label key={k} data-g="ui" className="card"><span><C size={18} />{label}</span><select value={draft[k] || ''} onChange={e => setDraft(d => ({ ...d, [k]: e.target.value }))}>{Object.entries(opts).map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select></label>)}
         <div data-g="store" className="card wide"><span><I.Link size={18} />{t('links')}</span>
           {accs.map(a => <div className="acc" key={a.key}><I.Database size={18} /><span className="grow">{a.label}<small>{a.cred.email}</small></span><Btn icon={I.Pencil} label={t('newname')} onClick={e => editAcc(a, e)} /><Btn icon={I.Unplug} label={t('disconnect')} onClick={() => drop(a)} /></div>)}
           <Btn icon={I.Plus} label={t('add')} onClick={addAccount}>{t('add')}</Btn></div>
-        {['lang', 'theme', 'mode', 'color'].some(k => draft[k] !== cfg[k]) && <button className="primary apply" onClick={() => { put({ lang: draft.lang, theme: draft.theme, mode: draft.mode, color: draft.color }); setToast(tr(draft.lang)('applied')); setTimeout(() => setToast(''), 3000); }}><I.Check size={17} />{t('apply')}</button>}
+        
         <label data-g="ui" className="card"><span><I.Languages size={18} />{t('lang')}</span><select value={draft.lang} onChange={e => setDraft({ ...draft, lang: e.target.value })}>{Object.entries(LANGS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
         <label data-g="ui" className="card"><span><I.Palette size={18} />{t('theme')}</span><select value={draft.theme} onChange={e => setDraft({ ...draft, theme: e.target.value })}>{['light', 'dark', 'system'].map(k => <option key={k} value={k}>{t(k)}</option>)}</select></label>
         <div data-g="ui" className="card"><span><I.PaintBucket size={18} />{t('color')}</span><div className="swatches">{Object.entries(COLORS).map(([k, c]) => <button key={k} type="button" aria-label={k} title={k} style={{ background: c }} onClick={() => setDraft({ ...draft, color: k })}>{draft.color === k && <I.Check size={16} />}</button>)}</div></div>
@@ -399,10 +409,10 @@ export default function Page() {
           <button className="primary">{t('save')}</button><small>{t('note')}. {t('auto')}.</small></form>
         <div data-g="about" className="card"><span><I.Info size={18} />{t('about')}</span>Ronin Share · V{VERSION}<small>© 2026 Ronin. All rights reserved.</small></div>
       </section> : view === 'storage' ? <>
-        <div className="bar"><h2 className="grow">{t('pool')}</h2><Btn icon={grid ? I.List : I.LayoutGrid} label="View" onClick={() => setGrid(!grid)} /><Btn icon={I.RefreshCw} label="Đồng bộ" onClick={() => (me ? dispatchEvent(new Event('ronin-pull')) : go('me'))} /><Btn icon={I.Plus} label={t('add')} className="primary" onClick={addAccount} /></div>
+        <div className="bar"><h2 className="grow">{t('pool')}</h2><Btn icon={grid ? I.List : I.LayoutGrid} label="View" onClick={() => setGrid(!grid)} /><Btn icon={I.ChartPie} label={t('stats')} onClick={() => go('stats')} /><Btn icon={I.RefreshCw} label="Đồng bộ" onClick={() => (me ? dispatchEvent(new Event('ronin-pull')) : go('me'))} /><Btn icon={I.Plus} label={t('add')} className="primary" onClick={addAccount} /></div>
         <div className={grid ? 'cats' : 'rows'}>{[{ key: 'all', label: t('pool'), quota: total }, ...sorted].map(a => <div key={a.key} className="acccard">{card(a.key, a.key === 'all' ? I.Layers : I.Database, a.label, a.quota)}
           {a.key !== 'all' && <div><Btn icon={I.Pencil} label={t('newname')} onClick={e => editAcc(a, e)} /><Btn icon={I.Unplug} label={t('disconnect')} onClick={() => drop(a)} /></div>}</div>)}</div>
-      </> : view === 'trash' ? <ul>{bin.map(f => <li key={f.key}><I.File size={18} /><span className="name">{f.name}<small className="meta">{acc(f.acc)?.label.split('@')[0]} {size(f.size)}</small></span>
+      </> : view === 'log' ? <><div className="bar"><h2 className="grow">Lịch sử</h2><Btn icon={I.Trash2} label={t('del')} onClick={() => { setLog([]); localStorage.removeItem('log'); }} /></div><ul>{log.map((l, i) => <li key={l.at + '' + i}><I.History size={17} /><span className="name">{l.action}: {l.name}</span><small>{new Date(l.at).toLocaleString(cfg.lang)}</small></li>)}{!log.length && <p className="empty">{t('empty')}</p>}</ul></> : view === 'trash' ? <ul>{bin.map(f => <li key={f.key}><I.File size={18} /><span className="name">{f.name}<small className="meta">{acc(f.acc)?.label.split('@')[0]} {size(f.size)}</small></span>
         {!ro && <><Btn icon={I.ArchiveRestore} label={T('Khôi phục')} disabled={busy} onClick={() => act(async () => { await acc(f.acc).drv.restore(f); await loadBin(); })} />
         <Btn icon={I.Trash2} label={t('del')} disabled={busy} onClick={async () => { if (await ask({ title: `${t('del')}: ${f.name}?`, danger: true })) act(async () => { await acc(f.acc).drv.remove(f, true); await loadBin(); }); }} /></>}</li>)}{!bin.length && <p className="empty">{t('empty')}</p>}</ul>
       : view === 'stats' ? <>
@@ -453,6 +463,7 @@ export default function Page() {
     {doc && acc(doc.acc) && (() => { const View = doc.rich || doc.name.endsWith('.note') ? Editor : Viewer; return <View key={doc.key} item={doc} drv={acc(doc.acc).drv} ask={ask} onClose={() => setDoc()} onDownload={() => download([doc])}
       onSave={!ro && acc(doc.acc).cred.type === 'mega' ? file => { const to = acc(doc.acc).drv; setDoc(); act(async () => { await to.upload(doc.parent, file, () => {}); if (!doc.isNew) await to.remove(doc); }); } : undefined} />; })()}
     <input id="accimg" type="file" accept="image/*" hidden onChange={e => { if (e.target.files[0]) accImage(e.target.files[0]); e.target.value = ''; }} />
+    {picking && <IconPick onClose={() => setPicking()} onPick={icon => { setCred(picking, { icon }); setPicking(); }} />}
     {ctx && <div className="ctxbg" onClick={() => setCtx()} onContextMenu={e => { e.preventDefault(); setCtx(); }}>
       <div className="ctx" style={{ left: Math.min(ctx.x, innerWidth - 230) }} ref={el => { if (el) el.style.top = Math.max(8, Math.min(ctx.y, innerHeight - el.offsetHeight - 8)) + 'px'; }}>
         {(ctx.list || (ctx.it ? [[I.FolderOpen, T('Mở'), () => open(ctx.it)], [I.Download, t('dl'), () => download([ctx.it])], !ctx.it.dir && [I.Share2, t('share'), () => share(ctx.it)], !ro && [I.Pencil, T('Đổi tên'), () => rename(ctx.it)], !ctx.it.dir && /\.(png|jpe?g|webp|gif|bmp|txt|md|log|csv|json|py|js|c|cpp|cs|ino)$/i.test(ctx.it.name) && [I.ClipboardCopy, T('Copy nhanh'), () => external(ctx.it)], [I.Send, T('Gửi bạn bè'), async () => { const it = ctx.it; if (await gate([it])) run(async () => setSend({ name: it.name, dir: !!it.dir, url: it.url || await acc(it.acc).drv.share(it) })); }], [I.Copy, T('Sao chép'), async () => await gate([ctx.it]) && setClip({ list: [ctx.it] })], !ro && [I.Scissors, T('Di chuyển'), async () => await gate([ctx.it]) && setClip({ list: [ctx.it], cut: true })], [I.Pin, T('Ghim'), () => flip('fav', ctx.it.id)], [I.Lock, T('Khóa / mở khóa'), () => lock(ctx.it)], [I.Info, T('Thông tin'), () => info(ctx.it)], !ro && [I.Trash2, T('Xóa'), () => remove([ctx.it])]]
