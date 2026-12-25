@@ -7,10 +7,12 @@ import Thumb from './thumb';
 import Dialog from './dialog';
 import Viewer from './viewer';
 import Social from './social';
+import Links from './links';
+import { db } from '../lib/supa';
 import 'highlight.js/styles/github-dark.css';
 import { seal, unseal } from '../lib/vault';
 import { LANGS, tr } from '../lib/i18n';
-const VERSION = '18.0.0';
+const VERSION = '19.0.0';
 const hash = async p => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ronin:' + p)))].map(b => b.toString(16).padStart(2, '0')).join('');
 
 const KINDS = { all: ['Tất cả', I.HardDrive], image: ['Hình ảnh', I.Image, /\.(jpe?g|png|gif|webp|bmp)$/i], video: ['Video', I.Film, /\.(mp4|webm|mov|mkv|avi)$/i], doc: ['Tài liệu', I.FileText, /\.(pdf|docx?|xlsx?|pptx?|txt|csv)$/i], other: ['', I.Archive], recent: ['', I.Clock], fav: ['', I.Star] };
@@ -61,7 +63,7 @@ export default function Page() {
   });
 
   useEffect(() => {
-    const c = { lang: 'vi', theme: 'dark', color: 'orange', mode: 'write', ...JSON.parse(localStorage.getItem('cfg') || '{}') };
+    const c = { lang: 'vi', theme: 'dark', color: 'orange', mode: 'write', layout: 'classic', icons: 'color', ...JSON.parse(localStorage.getItem('cfg') || '{}') };
     setCfg(c); setLocked(!!c.pw);
     if (!c.pw) restore(JSON.parse(sessionStorage.getItem('accs') || '[]'));
     navigator.serviceWorker?.register('/sw.js');
@@ -73,7 +75,7 @@ export default function Page() {
   useEffect(() => {
     if (!cfg) return;
     localStorage.setItem('cfg', JSON.stringify(cfg));
-    Object.assign(document.documentElement.dataset, { theme: cfg.theme, color: cfg.color }); document.documentElement.lang = cfg.lang;
+    Object.assign(document.documentElement.dataset, { theme: cfg.theme, color: cfg.color, layout: cfg.layout, icons: cfg.icons }); document.documentElement.lang = cfg.lang;
   }, [cfg]);
   // Giữ phiên: có mật khẩu web thì mã hóa vào localStorage, không thì chỉ giữ trong tab
   const creds = JSON.stringify(accs.filter(a => !a.cred.env).map(a => a.cred));
@@ -177,7 +179,20 @@ export default function Page() {
     if (!it.url) return setDoc({ ...it, parent: it.parent ?? (dir?.id || '') });
     download([it]);
   };
-  const share = async it => await gate([it]) && run(async () => { const url = await acc(it.acc).drv.share(it); setModal({ url, qr: await QR.toDataURL(url, { width: 240 }) }); });
+  const share = async it => await gate([it]) && run(async () => setSharing({ name: it.name, url: it.url || await acc(it.acc).drv.share(it) }));
+  const logout = async () => {
+    if (me && !await ask({ title: 'Đăng xuất? Liên kết kho trên máy này sẽ bị xóa (hãy lưu lên đám mây trước).', danger: true })) return;
+    await db?.auth.signOut(); sessionStorage.clear(); localStorage.removeItem('vault'); localStorage.removeItem('guest'); put({ pw: '', fav: [], locks: [] });
+    setTimeout(() => location.reload(), 100);
+  };
+  const external = async (it, mode) => await gate([it]) && run(async () => {
+    const ext = it.name.split('.').pop().toLowerCase(), img = /^(png|jpe?g|webp|gif|bmp)$/.test(ext);
+    const blob = await acc(it.acc).drv.blob(it);
+    if (mode === 'send') return setSharing(undefined) || await ask({ title: `Gửi ${it.name} sang app khác?` }) && navigator.share({ files: [new File([blob], it.name, { type: img ? 'image/' + ext.replace('jpg', 'jpeg') : 'text/plain' })] });
+    if (!img) { await navigator.clipboard.writeText(await blob.text()); return say('Đã sao chép nội dung'); }
+    const b = await createImageBitmap(blob), c = document.createElement('canvas'); c.width = b.width; c.height = b.height; c.getContext('2d').drawImage(b, 0, 0);
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': await new Promise(r => c.toBlob(r, 'image/png')) })]); say('Đã sao chép ảnh');
+  });
   const rename = async it => { if (!await gate([it])) return; const n = await ask({ title: t('newname'), value: it.name }); if (n) act(() => acc(it.acc).drv.rename(it, n)); };
   const remove = async (list, hard) => { if (await gate(list) && await ask({ title: `${t('confirm')} (${list.length})`, danger: true })) act(async () => {
     for (const it of list) { await acc(it.acc).drv.remove(it, hard); setItems(x => x.filter(i => i.key !== it.key)); }
@@ -200,6 +215,7 @@ export default function Page() {
   const drop = async a => { if (await ask({ title: `${t('disconnect')}: ${a.label}?`, danger: true })) { setAccs(x => x.filter(y => y !== a)); pick('all'); } };
   const pick = k => { setScope(k); setPath([]); setSel([]); setView('files'); setMenu(false); };
   const [send, setSend] = useState();
+  const [me, setMe] = useState(), [um, setUm] = useState(false), [sharing, setSharing] = useState();
   const [doc, setDoc] = useState(), [ctx, setCtx] = useState(), [clip, setClip] = useState(), [pools, setPools] = useState(false), press = useRef({});
   const [tree, setTree] = useState([]);
   const scan = async () => setTree((await Promise.all(accs.map(async a => (await (a.drv.all?.() ?? a.drv.list(''))).map(i => ({ ...i, acc: a.key, key: a.key + i.id }))))).flat());
@@ -237,7 +253,11 @@ export default function Page() {
       <Btn icon={{ light: I.Sun, dark: I.Moon, system: I.Monitor }[cfg.theme]} label={t('theme')} onClick={() => { const theme = { light: 'dark', dark: 'system', system: 'light' }[cfg.theme]; put({ theme }); setDraft(d => ({ ...d, theme })); }} />
       <Btn icon={I.Share2} label={t('share')} onClick={async () => setModal({ url: location.origin, qr: await QR.toDataURL(location.origin, { width: 240 }) })} />
       <Btn icon={I.Bell} label={t('notify')} onClick={async () => say(await window.Notification?.requestPermission() || '—')} />
-      <Btn icon={I.LogOut} label={t('logout')} onClick={() => { sessionStorage.clear(); location.reload(); }} />
+      <button className="avabtn" title="Tài khoản" onClick={() => setUm(!um)}>{me?.avatar ? <img className="ava" src={me.avatar} alt="" /> : <I.CircleUserRound size={20} />}</button>
+      {um && <div className="ctxbg" onClick={() => setUm(false)}><div className="ctx um">
+        <b>{me?.name || 'Khách'}</b>
+        {[[I.CircleUserRound, me ? 'Tài khoản' : 'Đăng nhập', () => go('me')], [I.Settings, t('set'), () => go('set')], [I.Link, 'Link đã chia sẻ', () => go('links')], [I.LogOut, t('logout'), logout]].map(([C, l, fn]) => <button key={l} onClick={fn}><C size={17} />{l}</button>)}
+      </div></div>}
     </header>
     <aside className={menu ? 'show' : ''}>
       {Object.entries(KINDS).map(([k, [, C]]) => nav(view === 'files' && kind === k, C, t(k), () => { setKind(k); if (k === 'all') pick('all'); else go('files'); }))}
@@ -246,8 +266,10 @@ export default function Page() {
       <hr />{nav(view === 'stats', I.ChartPie, t('stats'), () => go('stats'))}{nav(panel > 0, I.ArrowUpDown, t('trans'), () => { setPanel(2); setMenu(false); })}{nav(view === 'set', I.Settings, t('set'), () => go('set'))}
     </aside>
     <main onContextMenu={e => { if (e.target.closest('input,textarea')) return; e.preventDefault(); if (view === 'files') setCtx({ x: e.clientX, y: e.clientY }); }} className={drag ? 'drag' : ''} onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={e => { e.preventDefault(); setDrag(false); upload([...e.dataTransfer.files]); }}>
-      <Social view={view} send={send} onSent={() => setSend()} creds={accs.filter(a => !a.cred.env).map(a => a.cred)} onPull={restore} ask={ask} say={say} />
-      {['friends', 'shared', 'me'].includes(view) ? null : view === 'set' ? <section className="settings">
+      <Social view={view} send={send} onSent={() => setSend()} creds={accs.filter(a => !a.cred.env).map(a => a.cred)} onPull={restore} ask={ask} say={say} onProfile={setMe} />
+      <Links view={view} item={sharing} onClose={() => setSharing()} ask={ask} say={say} />
+      {['friends', 'shared', 'me', 'links'].includes(view) ? null : view === 'set' ? <section className="settings">
+        {[['layout', I.LayoutDashboard, 'Bố cục', { classic: 'Cổ điển', rounded: 'Bo tròn', compact: 'Gọn', glass: 'Kính mờ' }], ['icons', I.Shapes, 'Bộ icon', { color: 'Màu', mono: 'Đơn sắc', thin: 'Nét mảnh', bold: 'Nét đậm' }]].map(([k, C, label, opts]) => <label key={k} className="card"><span><C size={18} />{label}</span><select value={cfg[k]} onChange={e => { put({ [k]: e.target.value }); setDraft(d => ({ ...d, [k]: e.target.value })); }}>{Object.entries(opts).map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select></label>)}
         <div className="card wide"><span><I.Link size={18} />{t('links')}</span>
           {accs.map(a => <div className="acc" key={a.key}><I.Database size={18} /><span className="grow">{a.label}<small>{a.cred.email}</small></span><Btn icon={I.Pencil} label={t('newname')} onClick={() => renameAcc(a)} /><Btn icon={I.Unplug} label={t('disconnect')} onClick={() => drop(a)} /></div>)}
           <Btn icon={I.Plus} label={t('add')} onClick={addAccount}>{t('add')}</Btn></div>
@@ -314,7 +336,7 @@ export default function Page() {
       <button className="card add" title={t('add')} onClick={addAccount}><I.Plus size={28} /></button></div></div></div>}
     {ctx && <div className="ctxbg" onClick={() => setCtx()} onContextMenu={e => { e.preventDefault(); setCtx(); }}>
       <div className="ctx" style={{ left: Math.min(ctx.x, innerWidth - 230), top: Math.max(8, Math.min(ctx.y, innerHeight - 440)) }}>
-        {(ctx.it ? [[I.FolderOpen, 'Mở', () => open(ctx.it)], [I.Download, t('dl'), () => download([ctx.it])], !ctx.it.dir && [I.Share2, t('share'), () => share(ctx.it)], !ro && [I.Pencil, 'Đổi tên', () => rename(ctx.it)], [I.Send, 'Gửi bạn bè', async () => { const it = ctx.it; if (await gate([it])) run(async () => setSend({ name: it.name, dir: !!it.dir, url: it.url || await acc(it.acc).drv.share(it) })); }], [I.Copy, 'Sao chép', async () => await gate([ctx.it]) && setClip({ it: ctx.it })], !ro && [I.Scissors, 'Di chuyển', async () => await gate([ctx.it]) && setClip({ it: ctx.it, cut: true })], [I.Pin, 'Ghim', () => flip('fav', ctx.it.id)], [I.Lock, 'Khóa / mở khóa', () => lock(ctx.it)], [I.Info, 'Thông tin', () => info(ctx.it)], !ro && [I.Trash2, 'Xóa', () => remove([ctx.it])]]
+        {(ctx.it ? [[I.FolderOpen, 'Mở', () => open(ctx.it)], [I.Download, t('dl'), () => download([ctx.it])], !ctx.it.dir && [I.Share2, t('share'), () => share(ctx.it)], !ro && [I.Pencil, 'Đổi tên', () => rename(ctx.it)], !ctx.it.dir && /\.(png|jpe?g|webp|gif|bmp|txt|md|log|csv|json|py|js|c|cpp|cs|ino)$/i.test(ctx.it.name) && [I.ClipboardCopy, 'Copy dán vào app khác', () => external(ctx.it)], !ctx.it.dir && navigator.share && [I.Forward, 'Gửi qua Zalo, Telegram…', () => external(ctx.it, 'send')], [I.Send, 'Gửi bạn bè', async () => { const it = ctx.it; if (await gate([it])) run(async () => setSend({ name: it.name, dir: !!it.dir, url: it.url || await acc(it.acc).drv.share(it) })); }], [I.Copy, 'Sao chép', async () => await gate([ctx.it]) && setClip({ it: ctx.it })], !ro && [I.Scissors, 'Di chuyển', async () => await gate([ctx.it]) && setClip({ it: ctx.it, cut: true })], [I.Pin, 'Ghim', () => flip('fav', ctx.it.id)], [I.Lock, 'Khóa / mở khóa', () => lock(ctx.it)], [I.Info, 'Thông tin', () => info(ctx.it)], !ro && [I.Trash2, 'Xóa', () => remove([ctx.it])]]
           : [!ro && target && [I.FolderPlus, t('folder'), mkdir], !ro && target && [I.NotebookPen, 'Ghi chú', note], !ro && target && [I.Upload, t('up'), () => document.getElementById('up')?.click()], !ro && clip && target && [I.ClipboardPaste, 'Dán', paste], [I.RefreshCw, t('ref'), () => setTick(n => n + 1)]])
           .filter(Boolean).map(([C, label, fn]) => <button key={label} onClick={() => { setCtx(); fn(); }}><C size={17} />{label}</button>)}
       </div></div>}

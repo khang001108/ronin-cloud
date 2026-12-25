@@ -1,14 +1,14 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { createClient } from '@supabase/supabase-js';
+import { db } from '../lib/supa';
 import * as I from 'lucide-react';
 import { pack, unpack } from '../lib/vault';
 
-const U = process.env.NEXT_PUBLIC_SUPABASE_URL, K = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-const db = U && K ? createClient(U, K) : null;
 const Ava = ({ p }) => (p?.avatar ? <img className="ava" src={p.avatar} alt="" /> : <span className="ava">{p?.name?.[0]?.toUpperCase()}</span>);
 
-export default function Social({ view, send, onSent, creds, onPull, ask, say }) {
+export default function Social({ view, send, onSent, creds, onPull, ask, say, onProfile }) {
+  const [guest, setGuest] = useState(true);
+  useEffect(() => setGuest(!!localStorage.getItem('guest')), []);
   const [me, setMe] = useState(), [people, setPeople] = useState({}), [friends, setFriends] = useState([]), [msgs, setMsgs] = useState([]);
   const [chat, setChat] = useState(), [text, setText] = useState(''), [to, setTo] = useState([]), [form, setForm] = useState({});
   const ok = r => { if (r.error) { say(r.error.message); throw r.error; } return r.data; };
@@ -21,7 +21,7 @@ export default function Social({ view, send, onSent, creds, onPull, ask, say }) 
   }
   useEffect(() => {
     if (!db) return;
-    const { data } = db.auth.onAuthStateChange((_, s) => setMe(s?.user.id));
+    const { data } = db.auth.onAuthStateChange((_, s) => setMe(s?.user.id ?? null));
     return () => data.subscription.unsubscribe();
   }, []);
   useEffect(() => {
@@ -31,18 +31,21 @@ export default function Social({ view, send, onSent, creds, onPull, ask, say }) 
     return () => { db.removeChannel(ch); };
   }, [me]);
 
+  useEffect(() => onProfile(people[me]), [people, me]);
   const shown = ['friends', 'shared', 'me'].includes(view);
   if (!db) return shown ? <p className="empty"><I.PlugZap size={40} /><br />Chưa cấu hình Supabase.</p> : null;
-  if (!me) return shown || send ? <form className="card login" onSubmit={async e => {
+  const gate = me === null && !guest;
+  if (!me) return gate || shown || send ? <form className={gate ? 'gate' : 'card login'} onSubmit={async e => {
     e.preventDefault();
     const signup = e.nativeEvent.submitter.value === 'new';
     const r = await (signup ? db.auth.signUp(form) : db.auth.signInWithPassword(form));
     say(r.error ? r.error.message : signup && !r.data.session ? 'Kiểm tra email để xác nhận' : 'OK');
   }}>
-    <I.CircleUserRound size={40} />
+    <I.Cloud size={56} className="brand" /><h2>Ronin Share</h2>
     <input type="email" required placeholder="Email" onChange={e => setForm({ ...form, email: e.target.value })} />
     <input type="password" required minLength={8} placeholder="Mật khẩu" onChange={e => setForm({ ...form, password: e.target.value })} />
     <button className="primary"><I.LogIn size={17} />Đăng nhập</button><button value="new"><I.UserPlus size={17} />Tạo tài khoản</button>
+    {gate && <button type="button" onClick={() => { localStorage.setItem('guest', '1'); setGuest(true); }}>Dùng không cần tài khoản</button>}
     {send && <button type="button" onClick={onSent}><I.X size={17} />Đóng</button>}
   </form> : null;
 
@@ -86,7 +89,7 @@ export default function Social({ view, send, onSent, creds, onPull, ask, say }) 
       <label className="btn"><I.Camera size={17} />Đổi ảnh<input type="file" accept="image/*" hidden onChange={e => e.target.files[0] && avatar(e.target.files[0])} /></label>
       <button onClick={rename}><I.Pencil size={17} />Đổi tên</button><button onClick={password}><I.KeyRound size={17} />Đổi mật khẩu</button>
       <button onClick={push}><I.CloudUpload size={17} />Lưu liên kết kho</button><button onClick={pull}><I.CloudDownload size={17} />Tải liên kết về máy này</button>
-      <button onClick={() => db.auth.signOut()}><I.LogOut size={17} />Đăng xuất</button></div>}
+</div>}
     {view === 'shared' && <ul>{msgs.filter(m => m.to_id === me && m.file).reverse().map(m => <li key={m.id}><Ava p={people[m.from_id]} /><span className="grow"><File_ f={m.file} /></span><small><I.Eye size={13} /> {people[m.from_id]?.name}</small></li>)}</ul>}
     {view === 'friends' && <div className="chat">
       <div className="pals"><button onClick={addFriend}><I.UserPlus size={17} />Kết bạn</button>
