@@ -79,3 +79,4 @@ li.run>svg{color:#3b82f6}li.ok>svg,li.ok small{color:#22c55e}li.bad>svg,li.bad s
 :root[data-layout=glass] body{background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 45%,var(--bg)),var(--bg))}:root[data-layout=glass] :is(header,aside,main,.card){background:color-mix(in srgb,var(--card) 70%,transparent);backdrop-filter:blur(14px)}
 :root[data-icons=mono] .lucide{color:inherit}:root[data-icons=thin] .lucide{stroke-width:1.25}:root[data-icons=bold] .lucide{stroke-width:2.75}
 @media(max-width:700px){header{padding:8px}header>button{padding:7px}header strong{font-size:15px;white-space:nowrap;overflow:hidden}header>.brand{flex:none}aside.show{background:var(--card)}main>.cats:first-of-type{grid-template-columns:1fr}.um{left:auto!important;right:8px!important;top:56px!important;bottom:auto!important;width:220px}}
+.toast{z-index:30}

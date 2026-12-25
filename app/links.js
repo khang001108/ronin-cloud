@@ -34,7 +34,7 @@ export default function Links({ view, item, onClose, ask, say }) {
         <div className="row"><button type="button" title="Sao chép link" onClick={() => { navigator.clipboard.writeText(made.link); say('Đã sao chép'); }}><Copy size={17} /></button>
           <a className="btn" title="Lưu ảnh QR" href={made.qr} download="ronin-qr.png"><Download size={17} /></a>
           {navigator.share && <button type="button" title="Gửi" onClick={() => navigator.share({ title: item.name, url: made.link }).catch(() => {})}><Send size={17} /></button>}</div></>
-        : <>{f.user ? <>{[['pw', 'Mật khẩu (tùy chọn, ≥ 6)', 'password'], ['days', 'Hết hạn sau (ngày)', 'number'], ['max', 'Số lượt mở tối đa', 'number']].map(([k, l, t]) => <input key={k} type={t} min={t === 'number' ? 0 : undefined} minLength={k === 'pw' ? 6 : undefined} placeholder={l} onChange={e => setF(x => ({ ...x, [k]: e.target.value }))} />)}</> : <small>Đăng nhập để đặt mật khẩu, hạn dùng và quản lý link.</small>}
+        : <>{f.user ? <>{[['pw', 'Mật khẩu (tùy chọn)', 'password'], ['days', 'Hết hạn sau (ngày)', 'number'], ['max', 'Số lượt mở tối đa', 'number']].map(([k, l, t]) => <input key={k} type={t} min={t === 'number' ? 0 : undefined} placeholder={l} onChange={e => setF(x => ({ ...x, [k]: e.target.value }))} />)}</> : <small>Đăng nhập để đặt mật khẩu, hạn dùng và quản lý link.</small>}
           <button className="primary">Tạo link</button></>}
       <button type="button" onClick={onClose}><X size={16} />Đóng</button></form></div>}
   </>;

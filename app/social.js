@@ -4,6 +4,7 @@ import { db } from '../lib/supa';
 import * as I from 'lucide-react';
 import { pack, unpack } from '../lib/vault';
 
+const toEmail = async name => name.includes('@') ? name : 'u' + [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(name.toLowerCase())))].slice(0, 16).map(b => b.toString(16).padStart(2, '0')).join('') + '@ronin-share.app';
 const Ava = ({ p }) => (p?.avatar ? <img className="ava" src={p.avatar} alt="" /> : <span className="ava">{p?.name?.[0]?.toUpperCase()}</span>);
 
 export default function Social({ view, send, onSent, creds, onPull, ask, say, onProfile }) {
@@ -37,13 +38,18 @@ export default function Social({ view, send, onSent, creds, onPull, ask, say, on
   const gate = me === null && !guest;
   if (!me) return gate || shown || send ? <form className={gate ? 'gate' : 'card login'} onSubmit={async e => {
     e.preventDefault();
-    const signup = e.nativeEvent.submitter.value === 'new';
-    const r = await (signup ? db.auth.signUp(form) : db.auth.signInWithPassword(form));
-    say(r.error ? r.error.message : signup && !r.data.session ? 'Kiểm tra email để xác nhận' : 'OK');
+    const signup = e.nativeEvent.submitter?.value === 'new', name = (form.name || '').trim(), raw = form.password || '';
+    if (!name || !raw) return say('Nhập tên và mật khẩu');
+    try {
+      const email = await toEmail(name), password = 'ronin#' + raw;
+      let r = await (signup ? db.auth.signUp({ email, password, options: { data: { name } } }) : db.auth.signInWithPassword({ email, password }));
+      if (r.error && !signup) { const old = await db.auth.signInWithPassword({ email, password: raw }); if (!old.error) r = old; }
+      say(r.error ? r.error.message : signup && !r.data.session ? 'Hãy tắt Confirm email trong Supabase' : 'Thành công');
+    } catch (err) { say(err.message); }
   }}>
     <I.Cloud size={56} className="brand" /><h2>Ronin Share</h2>
-    <input type="email" required placeholder="Email" onChange={e => setForm({ ...form, email: e.target.value })} />
-    <input type="password" required minLength={8} placeholder="Mật khẩu" onChange={e => setForm({ ...form, password: e.target.value })} />
+    <input required placeholder="Tên đăng nhập" autoComplete="username" onChange={e => setForm({ ...form, name: e.target.value })} />
+    <input type="password" required placeholder="Mật khẩu" onChange={e => setForm({ ...form, password: e.target.value })} />
     <button className="primary"><I.LogIn size={17} />Đăng nhập</button><button value="new"><I.UserPlus size={17} />Tạo tài khoản</button>
     {gate && <button type="button" onClick={() => { localStorage.setItem('guest', '1'); setGuest(true); }}>Dùng không cần tài khoản</button>}
     {send && <button type="button" onClick={onSent}><I.X size={17} />Đóng</button>}
@@ -69,11 +75,10 @@ export default function Social({ view, send, onSent, creds, onPull, ask, say, on
     ok(await db.from('profiles').update({ avatar: c.toDataURL('image/jpeg', 0.8) }).eq('id', me)); load();
   };
   const secret = async title => (await ask({ title, fields: [['p', 'Mật khẩu', 'password']] }))?.p;
-  const password = async () => { const p = await secret('Mật khẩu đăng nhập mới'); if (p) { ok(await db.auth.updateUser({ password: p })); say('Đã đổi'); } };
+  const password = async () => { const p = await secret('Mật khẩu đăng nhập mới'); if (p) { ok(await db.auth.updateUser({ password: 'ronin#' + p })); say('Đã đổi'); } };
   const push = async () => {
     const p = await secret('Mật khẩu mã hóa liên kết');
     if (!p) return;
-    if (p.length < 8) return say('Tối thiểu 8 ký tự');
     ok(await db.from('vaults').upsert({ user_id: me, data: await pack(p, creds) })); say('Đã lưu lên đám mây');
   };
   const pull = async () => {
