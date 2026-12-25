@@ -35,7 +35,8 @@ export default function Links({ view, item, onClose, ask, say }) {
         <div className="row"><button type="button" title="Sao chép link" onClick={() => { navigator.clipboard.writeText(made.link); say(T('Đã sao chép')); }}><Copy size={17} /></button>
           <a className="btn" title="Lưu ảnh QR" href={made.qr} download="ronin-qr.png"><Download size={17} /></a>
           {navigator.share && <button type="button" title={T('Gửi')} onClick={() => navigator.share({ title: item.name, url: made.link }).catch(() => {})}><Send size={17} /></button>}</div></>
-        : <>{f.user ? <>{[['pw', 'Mật khẩu (tùy chọn)', 'password'], ['days', 'Hết hạn sau (ngày)', 'number'], ['max', 'Số lượt mở tối đa', 'number']].map(([k, l, t]) => <input key={k} type={t} min={t === 'number' ? 0 : undefined} placeholder={l} onChange={e => setF(x => ({ ...x, [k]: e.target.value }))} />)}</> : <small>Đăng nhập để đặt mật khẩu, hạn dùng và quản lý link.</small>}
+        : <>{f.user ? <><input type="password" placeholder="Mật khẩu (tùy chọn)" onChange={e => setF(x => ({ ...x, pw: e.target.value }))} />
+          {[['days', 'Hết hạn', [[0, '∞'], [1, '1 ngày'], [7, '7 ngày'], [30, '30 ngày']]], ['max', 'Lượt mở', [[0, '∞'], [1, '1'], [5, '5'], [20, '20']]]].map(([k, l, opts]) => <div key={k} className="chips"><small>{l}</small>{opts.map(([v, n]) => <button type="button" key={v} className={(f[k] || 0) === v ? 'primary' : ''} onClick={() => setF(x => ({ ...x, [k]: v }))}>{n}</button>)}</div>)}</> : <small>Đăng nhập để đặt mật khẩu, hạn dùng và quản lý link.</small>}
           <button className="primary">{T('Tạo link')}</button></>}
       <button type="button" onClick={onClose}><X size={16} />{T('Đóng')}</button></form></div>}
   </>;
