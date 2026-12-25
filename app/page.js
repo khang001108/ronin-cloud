@@ -16,7 +16,7 @@ import 'highlight.js/styles/github-dark.css';
 import { keep, recall } from '../lib/device';
 import { seal, unseal, pack, unpack } from '../lib/vault';
 import { LANGS, tr } from '../lib/i18n';
-const VERSION = '24.1.0';
+const VERSION = '24.3.0';
 const hash = async p => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ronin:' + p)))].map(b => b.toString(16).padStart(2, '0')).join('');
 
 const KINDS = { all: ['Tất cả', I.HardDrive], image: ['Hình ảnh', I.Image, /\.(jpe?g|png|gif|webp|bmp)$/i], video: ['Video', I.Film, /\.(mp4|webm|mov|mkv|avi)$/i], doc: ['Tài liệu', I.FileText, /\.(pdf|docx?|xlsx?|pptx?|txt|csv)$/i], other: ['', I.Archive], recent: ['', I.Clock], fav: ['', I.Star] };
@@ -52,6 +52,7 @@ export default function Page() {
     return { key: cred.type + (cred.email || cred.token?.slice(-8) || ''), label: cred.name || cred.email || SRC[cred.type], cred, drv, quota: await drv.quota?.() };
   };
   const failed = useRef([]);
+  const [opened, setOpened] = useState([]), shut = a => a.cred.lock && !opened.includes(a.key), readOnly = list => list.some(i => acc(i.acc)?.cred.ro) && (say('Kho này chỉ đọc'), true);
   const applyCloud = list => {
     setAccs(x => x.filter(a => a.cred.env || list.some(c => same(c, a.cred))).map(a => { const c = list.find(c => same(c, a.cred)); return c ? { ...a, cred: c, label: c.name || c.email || a.label } : a; }));
     restore(list.filter(c => !accs.some(a => same(c, a.cred))));
@@ -104,15 +105,15 @@ export default function Page() {
 
   const dir = path.at(-1), active = dir?.acc || (scope !== 'all' ? scope : null);
   const acc = k => accs.find(a => a.key === k);
-  const freest = () => [...accs].filter(a => a.drv.upload).sort((a, b) => (b.quota[1] - b.quota[0]) - (a.quota[1] - a.quota[0]))[0];
-  const target = active ? acc(active) : freest() || accs[0];
+  const freest = () => [...accs].filter(a => a.drv.upload && !a.cred.ro && !shut(a)).sort((a, b) => (b.quota[1] - b.quota[0]) - (a.quota[1] - a.quota[0]))[0];
+  const target = active ? (acc(active)?.cred.ro ? undefined : acc(active)) : freest();
   useEffect(() => {
     let off = false;
-    const src = active ? [acc(active)].filter(Boolean) : accs;
+    const src = (active ? [acc(active)].filter(Boolean) : accs).filter(a => !shut(a));
     Promise.all(src.map(async a => (await a.drv.list(dir?.id || '')).map(i => ({ ...i, acc: a.key, key: a.key + i.id }))))
       .then(r => !off && setItems(r.flat())).catch(e => say(e.message));
     return () => { off = true; };
-  }, [accs, scope, dir?.key, tick]);
+  }, [accs, scope, dir?.key, tick, opened]);
   // MEGA tự đẩy thay đổi về bộ nhớ, chỉ cần đọc lại (không tốn request Vercel)
   useEffect(() => { if (accs.length && !busy) scan().catch(() => {}); }, [accs]);
   useEffect(() => { if (!active || acc(active)?.cred.type === 'mega') { const i = setInterval(() => setTick(n => n + 1), 4000); return () => clearInterval(i); } }, [active, accs]);
@@ -136,7 +137,7 @@ export default function Page() {
           key += '/' + part;
           into = made[key] ||= await to.drv.mkdir(into, part);
         }
-        await to.drv.upload(into, f, p => set({ p, speed: f.size * p / Math.max(0.1, (Date.now() - start) / 1000) })); set({ p: 1 }); to.quota[0] += f.size; break; }
+        if (!(await to.drv.list(into)).some(y => !y.dir && y.name === f.name && y.size === f.size)) await to.drv.upload(into, f, p => set({ p, speed: f.size * p / Math.max(0.1, (Date.now() - start) / 1000) })); set({ p: 1 }); to.quota[0] += f.size; break; }
       catch (e) { if (n < 3) { await new Promise(r => setTimeout(r, n * 3000)); continue; } set({ fail: true }); throw e; }
     }
     notify(`${t('up')}: ${t('done')} (${files.length})`);
@@ -165,22 +166,54 @@ export default function Page() {
     return false;
   };
   const note = () => setDoc({ name: '', acc: target.key, key: 'new', isNew: true, rich: true, parent: dir?.id || '' });
-  const paste = () => act(async () => {
-    const { list, cut } = clip, to = target.drv, dest = dir?.id || '';
-    for (const it of list) {
+  const task = async (title, list, fn) => {
+    const id = crypto.randomUUID(), set = o => setJobs(j => j.map(x => x.id === id ? { ...x, ...o } : x));
+    setJobs(j => [{ id, name: `${title} (${list.length})`, p: 0, note: '…' }, ...j]); setPanel(2);
+    try {
+      for (const [i, it] of list.entries()) {
+        const step = (part, name = it.name) => set({ p: (i + Math.min(part, 0.99)) / list.length, note: `${i + 1}/${list.length} · ${name}` });
+        step(0); await fn(it, step);
+      }
+      set({ p: 1, note: '' }); notify(`${title}: ${t('done')}`);
+    } catch (e) { set({ fail: true }); throw e; }
+  };
+  const runPaste = job => act(async () => {
+    const to = acc(job.to).drv;
+    let left = job.list;
+    const keepJob = () => localStorage.setItem('pending', JSON.stringify({ ...job, list: left }));
+    keepJob();
+    await task(job.cut ? T('Di chuyển') : T('Sao chép'), job.list, async (it, step) => {
       const from = acc(it.acc).drv;
-      if (it.dir && path.some(p => p.key === it.key)) throw new Error('Không thể dán thư mục vào chính nó');
-      if (cut && it.acc === target.key && from.move) { await from.move(it, dest); continue; }
-      const copy = async (x, into) => {
-        if (x.dir) { const id = await to.mkdir(into, x.name); for (const c of await from.list(x.id)) await copy(c, id); }
-        else { setMsg(x.name); await to.upload(into, new File([await from.blob(x)], x.name), () => {}); }
-      };
-      await copy(it, dest);
-      if (cut) await from.remove(it);
-    }
-    setClip(); setSel([]);
+      if (job.cut && it.acc === job.to && from.move) await from.move(it, job.dest);
+      else {
+        const copy = async (x, into) => {
+          const same = (await to.list(into)).find(y => y.name === x.name && !y.dir === !x.dir && (x.dir || y.size === x.size));
+          if (x.dir) { const id = same ? same.id : await to.mkdir(into, x.name); for (const c of await from.list(x.id)) await copy(c, id); }
+          else if (!same) { step(0, x.name); await to.upload(into, new File([await from.blob(x)], x.name), p => step(p, x.name)); }
+        };
+        await copy(it, job.dest);
+        if (job.cut) await from.remove(it);
+      }
+      left = left.filter(x => x.key !== it.key); keepJob();
+    });
+    localStorage.removeItem('pending'); setClip(); setSel([]);
   });
-  const take = async (list, cut) => { if (!await gate(list)) return; setClip({ list, cut }); setSel([]); say(T('Mở thư mục đích rồi bấm Dán')); };
+  const paste = () => {
+    if (clip.list.some(it => it.dir && path.some(p => p.key === it.key))) return say('Không thể dán thư mục vào chính nó');
+    runPaste({ cut: !!clip.cut, to: target.key, dest: dir?.id || '', list: clip.list.map(({ id, key, acc, name, dir, size }) => ({ id, key, acc, name, dir, size })) });
+  };
+  const asked = useRef(false);
+  useEffect(() => {
+    const job = JSON.parse(localStorage.getItem('pending') || 'null');
+    if (!job || asked.current || busy || ![job.to, ...job.list.map(i => i.acc)].every(acc)) return;
+    asked.current = true;
+    ask({ title: `Làm tiếp ${job.cut ? 'di chuyển' : 'sao chép'} đang dở (${job.list.length} mục)?`, danger: true }).then(async ok => {
+      if (!ok) return localStorage.removeItem('pending');
+      for (const k of new Set([job.to, ...job.list.map(i => i.acc)])) await acc(k).drv.all?.();
+      runPaste(job);
+    });
+  }, [accs, busy]);
+  const take = async (list, cut) => { if (cut && readOnly(list)) return; if (!await gate(list)) return; setClip({ list, cut }); setSel([]); say(T('Mở thư mục đích rồi bấm Dán')); };
   const bulk = (x, y) => setCtx({ x, y, list: [[I.Download, t('dl'), () => download(picked)], [I.Copy, T('Sao chép'), () => take(picked)], !ro && [I.Scissors, T('Di chuyển'), () => take(picked, true)], [I.Pin, T('Ghim'), () => put({ fav: [...new Set([...favs, ...picked.map(i => i.id)])] })], cfg.pw && [I.Lock, T('Khóa / mở khóa'), async () => { if (await gate(picked)) { const all = picked.every(i => locks.includes(i.id)), ids = picked.map(i => i.id); put({ locks: all ? locks.filter(i => !ids.includes(i)) : [...new Set([...locks, ...ids])] }); } }], !ro && [I.Trash2, T('Xóa'), () => remove(picked)]] });
   const info = it => ask({ title: it.name, choices: { a: acc(it.acc)?.label, s: it.dir ? t('folder') : size(it.size) || '0 B', d: it.date ? new Date(it.date * 1000).toLocaleString(cfg.lang) : '—', l: locks.includes(it.id) ? '🔒 Đã khóa' : 'Không khóa' } });
   const lock = async it => {
@@ -208,9 +241,10 @@ export default function Page() {
     const b = await createImageBitmap(blob), c = document.createElement('canvas'); c.width = b.width; c.height = b.height; c.getContext('2d').drawImage(b, 0, 0);
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': await new Promise(r => c.toBlob(r, 'image/png')) })]); say('Đã sao chép ảnh');
   });
-  const rename = async it => { if (!await gate([it])) return; const n = await ask({ title: t('newname'), value: it.name }); if (n) act(() => acc(it.acc).drv.rename(it, n)); };
-  const remove = async (list, hard) => { if (await gate(list) && await ask({ title: `${t('confirm')} (${list.length})`, danger: true })) act(async () => {
-    for (const it of list) { await acc(it.acc).drv.remove(it, hard); setItems(x => x.filter(i => i.key !== it.key)); }
+  const rename = async it => { if (readOnly([it])) return; if (!await gate([it])) return; const n = await ask({ title: t('newname'), value: it.name }); if (n) act(() => acc(it.acc).drv.rename(it, n)); };
+  const remove = async (list, hard) => { if (!readOnly(list) && await gate(list) && await ask({ title: `${t('confirm')} (${list.length})`, danger: true })) act(async () => {
+    await task(T('Xóa'), list, async it => { await acc(it.acc).drv.remove(it, hard); setItems(x => x.filter(i => i.key !== it.key)); });
+    setSel([]);
     if (view === 'stats') await scan();
   }); };
   const mkdir = async () => { const n = await ask({ title: t('fname'), value: '' }); if (n) act(() => target.drv.mkdir(dir?.id || '', n)); };
@@ -238,14 +272,24 @@ export default function Page() {
     [I.Smile, 'Chọn icon', async () => { const icon = await ask({ title: a.label, choices: Object.fromEntries(['💾', '🎮', '🎬', '🖼️', '🎵', '💼', '🏠', '🔥', '⭐', '🚀'].map(x => [x, x])) }); if (icon) setCred(a, { icon }); }],
     [I.ImageUp, 'Đổi ảnh', () => { picFor.current = a; document.getElementById('accimg').click(); }],
     [I.Pin, a.cred.pin ? 'Bỏ ghim' : 'Ghim lên đầu', () => setCred(a, { pin: !a.cred.pin })],
-    [I.Star, a.cred.star ? 'Bỏ yêu thích' : 'Yêu thích', () => setCred(a, { star: !a.cred.star })]] });
+    [I.Star, a.cred.star ? 'Bỏ yêu thích' : 'Yêu thích', () => setCred(a, { star: !a.cred.star })],
+    [a.cred.lock ? I.LockOpen : I.Lock, a.cred.lock ? 'Mở khóa kho' : 'Khóa kho', async () => { if (!cfg.pw) return say('Đặt mật khẩu trong Cài đặt trước'); if (await unlockDrive(a)) { setCred(a, { lock: !a.cred.lock }); setOpened(o => o.filter(k => k !== a.key)); setItems([]); } }],
+    [a.cred.ro ? I.PencilLine : I.Eye, a.cred.ro ? 'Cho phép đọc/ghi' : 'Đặt chỉ đọc', async () => { if (await unlockDrive(a)) setCred(a, { ro: !a.cred.ro }); }]] });
+  const unlockDrive = async a => {
+    if (!a?.cred.lock || opened.includes(a.key)) return true;
+    if (!cfg.pw) { say('Đặt mật khẩu trong Cài đặt trước'); return false; }
+    const r = await ask({ title: a.label, fields: [['p', t('pw'), 'password']] });
+    if (!r) return false;
+    if (await hash(r.p) !== cfg.pw) { say(t('wrong')); return false; }
+    setOpened(o => [...o, a.key]); return true;
+  };
   const drop = async a => { if (await ask({ title: `${t('disconnect')}: ${a.label}?`, danger: true })) { setAccs(x => x.filter(y => y !== a)); pick('all'); } };
-  const pick = k => { setScope(k); setPath([]); setSel([]); setView('files'); setMenu(false); };
+  const pick = async k => { if (!await unlockDrive(acc(k))) return; setScope(k); setPath([]); setSel([]); setView('files'); setMenu(false); };
   const [send, setSend] = useState(), [tab, setTab] = useState('ui'), [bin, setBin] = useState([]);
   const [me, setMe] = useState(), [um, setUm] = useState(false), [sharing, setSharing] = useState();
   const [doc, setDoc] = useState(), [ctx, setCtx] = useState(), [clip, setClip] = useState(), [pools, setPools] = useState(false), press = useRef({});
   const [tree, setTree] = useState([]);
-  const scan = async () => setTree((await Promise.all(accs.map(async a => (await (a.drv.all?.() ?? a.drv.list(''))).map(i => ({ ...i, acc: a.key, key: a.key + i.id }))))).flat());
+  const scan = async () => setTree((await Promise.all(accs.filter(a => !shut(a)).map(async a => (await (a.drv.all?.() ?? a.drv.list(''))).map(i => ({ ...i, acc: a.key, key: a.key + i.id }))))).flat());
   const go = v => { setView(v); setMenu(false); if (v === 'set') setDraft(cfg); if (v === 'stats') run(scan); };
   const loadBin = async () => setBin((await Promise.all(accs.map(async a => (await a.drv.trash?.() || []).map(i => ({ ...i, acc: a.key, key: a.key + i.id }))))).flat());
   const backup = async () => {
@@ -266,6 +310,15 @@ export default function Page() {
     if (cfg.pw && await hash(pw.old || '') !== cfg.pw) return say(t('wrong'));
     put({ pw: pw.new ? await hash(pw.new) : '' }); setPass(pw.new || ''); setPw({}); e.target.reset(); say(t('saved'));
   };
+  const working = jobs.some(j => j.p !== 1 && !j.fail);
+  useEffect(() => {
+    if (!working) return;
+    const warn = e => { e.preventDefault(); e.returnValue = ''; };
+    let lock;
+    navigator.wakeLock?.request('screen').then(l => { lock = l; }).catch(() => {});
+    addEventListener('beforeunload', warn);
+    return () => { removeEventListener('beforeunload', warn); lock?.release(); };
+  }, [working]);
   // Nút Back của điện thoại: đóng popup, lên thư mục cha, về Tổng quan rồi mới thoát
   const back = useRef();
   back.current = () => {
@@ -348,7 +401,7 @@ export default function Page() {
       </section> : view === 'storage' ? <>
         <div className="bar"><h2 className="grow">{t('pool')}</h2><Btn icon={grid ? I.List : I.LayoutGrid} label="View" onClick={() => setGrid(!grid)} /><Btn icon={I.RefreshCw} label="Đồng bộ" onClick={() => (me ? dispatchEvent(new Event('ronin-pull')) : go('me'))} /><Btn icon={I.Plus} label={t('add')} className="primary" onClick={addAccount} /></div>
         <div className={grid ? 'cats' : 'rows'}>{[{ key: 'all', label: t('pool'), quota: total }, ...sorted].map(a => <div key={a.key} className="acccard">{card(a.key, a.key === 'all' ? I.Layers : I.Database, a.label, a.quota)}
-          {a.key !== 'all' && <div><Btn icon={I.Pencil} label={t('newname')} onClick={() => renameAcc(a)} /><Btn icon={I.Unplug} label={t('disconnect')} onClick={() => drop(a)} /></div>}</div>)}</div>
+          {a.key !== 'all' && <div><Btn icon={I.Pencil} label={t('newname')} onClick={e => editAcc(a, e)} /><Btn icon={I.Unplug} label={t('disconnect')} onClick={() => drop(a)} /></div>}</div>)}</div>
       </> : view === 'trash' ? <ul>{bin.map(f => <li key={f.key}><I.File size={18} /><span className="name">{f.name}<small className="meta">{acc(f.acc)?.label.split('@')[0]} {size(f.size)}</small></span>
         {!ro && <><Btn icon={I.ArchiveRestore} label={T('Khôi phục')} disabled={busy} onClick={() => act(async () => { await acc(f.acc).drv.restore(f); await loadBin(); })} />
         <Btn icon={I.Trash2} label={t('del')} disabled={busy} onClick={async () => { if (await ask({ title: `${t('del')}: ${f.name}?`, danger: true })) act(async () => { await acc(f.acc).drv.remove(f, true); await loadBin(); }); }} /></>}</li>)}{!bin.length && <p className="empty">{t('empty')}</p>}</ul>
@@ -369,7 +422,7 @@ export default function Page() {
           <Btn icon={I.ArrowDownUp} label={t('name')} onClick={e => setCtx({ x: e.clientX, y: e.clientY, list: [['name', I.ArrowDownAZ], ['date', I.CalendarArrowDown], ['size', I.ArrowDownWideNarrow]].map(([k, C]) => [C, t(k) + (sort === k ? ' ✓' : ''), () => setSort(k)]) })} />
           <Btn icon={grid ? I.List : I.LayoutGrid} label="View" onClick={() => setGrid(!grid)} />
           <Btn icon={I.CheckSquare} label={t('selall')} onClick={() => setSel(sel.length === shown.length ? [] : shown.map(i => i.key))} />
-          {picked.length > 0 && <Btn icon={I.Ellipsis} label={T('Tác vụ')} className="primary" disabled={busy} onClick={e => bulk(e.clientX, e.clientY)}>{picked.length}</Btn>}
+          {picked.length > 0 && <Btn icon={I.ListChecks} label={T('Tác vụ')} className="tasks" disabled={busy} onClick={e => bulk(e.clientX, e.clientY)}><b className="count">{picked.length}</b></Btn>}
         </div></div>
         {home && <div className="cats">{sorted.map(a => card(a.key, a.cred.type === 'links' ? I.Link : I.HardDrive, a.label, a.quota))}</div>}
         <input id="up" type="file" multiple hidden onChange={e => { upload([...e.target.files]); e.target.value = ''; }} />
@@ -391,7 +444,7 @@ export default function Page() {
     {menu && <div className="shade" onClick={() => setMenu(false)} />}
     {toast && <div className={'toast' + (toast.startsWith(t('fail')) || toast.startsWith('⚠') ? ' bad' : '')} role="status">{toast}</div>}
     {panel > 0 && <div className="panel"><div><b>{t('trans')}</b><span className="grow" /><Btn icon={panel === 2 ? I.Minus : I.ChevronUp} label="Minimize" onClick={() => setPanel(panel === 2 ? 1 : 2)} /><Btn icon={I.X} label="Close" onClick={() => setPanel(0)} /></div>
-      {panel === 2 && <ul>{jobs.map(j => <li key={j.id} className={j.fail ? 'bad' : j.p === 1 ? 'ok' : 'run'}>{j.fail ? <I.CircleX size={20} /> : j.p === 1 ? <I.CircleCheck size={20} /> : j.down ? <I.CircleArrowDown size={20} /> : <I.CircleArrowUp size={20} />}<span className="name">{j.name}<progress value={j.p} /><small>{j.fail ? t('fail') : j.p === 1 ? '✓ ' + t('done') : j.down ? '…' : `${Math.round(j.p * 100)}% · ${size(j.speed) || '0 B'}/s `}</small></span></li>)}</ul>}
+      {panel === 2 && <ul>{jobs.map(j => <li key={j.id} className={j.fail ? 'bad' : j.p === 1 ? 'ok' : 'run'}>{j.fail ? <I.CircleX size={20} /> : j.p === 1 ? <I.CircleCheck size={20} /> : j.down ? <I.CircleArrowDown size={20} /> : <I.CircleArrowUp size={20} />}<span className="name">{j.name}<progress value={j.p} /><small>{j.fail ? t('fail') : j.p === 1 ? '✓ ' + t('done') : j.note ? j.note : j.down ? '…' : `${Math.round(j.p * 100)}% · ${size(j.speed) || '0 B'}/s `}</small></span></li>)}</ul>}
     </div>}
     {modal && <div className="modal" onClick={() => setModal()}><div onClick={e => e.stopPropagation()}>
       <Btn icon={I.X} label={T('Đóng')} onClick={() => setModal()} />
@@ -401,8 +454,8 @@ export default function Page() {
       onSave={!ro && acc(doc.acc).cred.type === 'mega' ? file => { const to = acc(doc.acc).drv; setDoc(); act(async () => { await to.upload(doc.parent, file, () => {}); if (!doc.isNew) await to.remove(doc); }); } : undefined} />; })()}
     <input id="accimg" type="file" accept="image/*" hidden onChange={e => { if (e.target.files[0]) accImage(e.target.files[0]); e.target.value = ''; }} />
     {ctx && <div className="ctxbg" onClick={() => setCtx()} onContextMenu={e => { e.preventDefault(); setCtx(); }}>
-      <div className="ctx" style={{ left: Math.min(ctx.x, innerWidth - 230), top: Math.max(8, Math.min(ctx.y, innerHeight - 440)) }}>
-        {(ctx.list || (ctx.it ? [[I.FolderOpen, T('Mở'), () => open(ctx.it)], [I.Download, t('dl'), () => download([ctx.it])], !ctx.it.dir && [I.Share2, t('share'), () => share(ctx.it)], !ro && [I.Pencil, T('Đổi tên'), () => rename(ctx.it)], !ctx.it.dir && /\.(png|jpe?g|webp|gif|bmp|txt|md|log|csv|json|py|js|c|cpp|cs|ino)$/i.test(ctx.it.name) && [I.ClipboardCopy, T('Copy dán vào app khác'), () => external(ctx.it)], !ctx.it.dir && navigator.share && [I.Forward, T('Gửi qua Zalo, Telegram…'), () => external(ctx.it, 'send')], [I.Send, T('Gửi bạn bè'), async () => { const it = ctx.it; if (await gate([it])) run(async () => setSend({ name: it.name, dir: !!it.dir, url: it.url || await acc(it.acc).drv.share(it) })); }], [I.Copy, T('Sao chép'), async () => await gate([ctx.it]) && setClip({ list: [ctx.it] })], !ro && [I.Scissors, T('Di chuyển'), async () => await gate([ctx.it]) && setClip({ list: [ctx.it], cut: true })], [I.Pin, T('Ghim'), () => flip('fav', ctx.it.id)], [I.Lock, T('Khóa / mở khóa'), () => lock(ctx.it)], [I.Info, T('Thông tin'), () => info(ctx.it)], !ro && [I.Trash2, T('Xóa'), () => remove([ctx.it])]]
+      <div className="ctx" style={{ left: Math.min(ctx.x, innerWidth - 230) }} ref={el => { if (el) el.style.top = Math.max(8, Math.min(ctx.y, innerHeight - el.offsetHeight - 8)) + 'px'; }}>
+        {(ctx.list || (ctx.it ? [[I.FolderOpen, T('Mở'), () => open(ctx.it)], [I.Download, t('dl'), () => download([ctx.it])], !ctx.it.dir && [I.Share2, t('share'), () => share(ctx.it)], !ro && [I.Pencil, T('Đổi tên'), () => rename(ctx.it)], !ctx.it.dir && /\.(png|jpe?g|webp|gif|bmp|txt|md|log|csv|json|py|js|c|cpp|cs|ino)$/i.test(ctx.it.name) && [I.ClipboardCopy, T('Copy nhanh'), () => external(ctx.it)], [I.Send, T('Gửi bạn bè'), async () => { const it = ctx.it; if (await gate([it])) run(async () => setSend({ name: it.name, dir: !!it.dir, url: it.url || await acc(it.acc).drv.share(it) })); }], [I.Copy, T('Sao chép'), async () => await gate([ctx.it]) && setClip({ list: [ctx.it] })], !ro && [I.Scissors, T('Di chuyển'), async () => await gate([ctx.it]) && setClip({ list: [ctx.it], cut: true })], [I.Pin, T('Ghim'), () => flip('fav', ctx.it.id)], [I.Lock, T('Khóa / mở khóa'), () => lock(ctx.it)], [I.Info, T('Thông tin'), () => info(ctx.it)], !ro && [I.Trash2, T('Xóa'), () => remove([ctx.it])]]
           : [!ro && target && [I.FolderPlus, t('folder'), mkdir], !ro && target && [I.NotebookPen, T('Ghi chú'), note], !ro && target && [I.Upload, t('up'), () => document.getElementById('up')?.click()], !ro && clip && target && [I.ClipboardPaste, T('Dán'), paste], [I.RefreshCw, t('ref'), () => setTick(n => n + 1)]]))
           .filter(Boolean).map(([C, label, fn]) => <button key={label} onClick={() => { setCtx(); fn(); }}><C size={17} />{label}</button>)}
       </div></div>}
