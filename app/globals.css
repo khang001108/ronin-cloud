@@ -88,3 +88,6 @@ aside .store{align-items:flex-start}.store>span{flex:1;display:grid;gap:4px;text
 .tabs{grid-column:1/-1;display:flex;gap:6px;overflow-x:auto}.tabs button{flex:none}.settings[data-tab=ui]>:not([data-g=ui],.tabs,.apply),.settings[data-tab=sec]>:not([data-g=sec],.tabs,.apply),.settings[data-tab=store]>:not([data-g=store],.tabs,.apply),.settings[data-tab=about]>:not([data-g=about],.tabs,.apply){display:none}
 .unsend{border:0;background:none;padding:2px;margin-left:6px;opacity:.6}
 @media(max-width:700px){.sticky{top:-12px}}
+*{-webkit-tap-highlight-color:transparent}li.held,.grid li:active,ul:not(.grid)>li:active{background:color-mix(in srgb,var(--accent) 22%,var(--card));border-color:var(--accent)}li .name:active{background:none}
+.spin{animation:s 1s linear infinite!important}.emo{font-size:22px;line-height:1}.grid .name .emo{font-size:44px}
+.sticky nav{flex-wrap:nowrap;align-items:center}.sticky nav>button{flex:none}.sticky nav .line{display:flex;gap:4px;min-width:0;margin:0}
