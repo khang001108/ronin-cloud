@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { X, Download, Pencil, Save, Loader2, ExternalLink } from 'lucide-react';
+import { RotateCw, FlipHorizontal2, Contrast, Sun, X, Download, Pencil, Save, Loader2, ExternalLink } from 'lucide-react';
 
 const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', svg: 'image/svg+xml', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mkv: 'video/x-matroska', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4', flac: 'audio/flac', pdf: 'application/pdf' };
 const CODE = /^(txt|md|log|csv|json|xml|html?|css|jsx?|tsx?|py|c|h|cpp|hpp|cs|java|ino|lua|php|sql|sh|bat|ps1|ini|cfg|yml|yaml|toml|go|rs|kt|swift|rb|vb|asm|gcode|nc|st|jad|mf|env)$/;
@@ -10,13 +10,7 @@ const page = body => `<meta charset="utf-8"><style>body{font:14px system-ui,sans
 async function read(blob, ext) {
   if (MIME[ext]) return { kind: MIME[ext].split('/')[0], url: URL.createObjectURL(new Blob([blob], { type: MIME[ext] })) };
   if (ext === 'docx') { const m = (await import('mammoth')).default; return { kind: 'doc', html: page((await m.convertToHtml({ arrayBuffer: await blob.arrayBuffer() })).value) }; }
-  if (ext === 'xlsx') {
-    const X = (await import('exceljs')).default, wb = new X.Workbook();
-    await wb.xlsx.load(await blob.arrayBuffer());
-    let out = '';
-    wb.eachSheet(ws => { out += `<h3>${esc(ws.name)}</h3><table>`; ws.eachRow({ includeEmpty: true }, r => { out += '<tr>'; for (let i = 1; i <= ws.columnCount; i++) out += `<td>${esc(r.getCell(i).text)}</td>`; out += '</tr>'; }); out += '</table>'; });
-    return { kind: 'doc', html: page(out) };
-  }
+  if (ext === 'xlsx') return { kind: 'doc', html: page(await (await import('../lib/xlsx')).default(blob, esc)) };
   if (ext === 'pptx') {
     const zip = await (await import('jszip')).default.loadAsync(blob);
     const names = Object.keys(zip.files).filter(n => /^ppt\/slides\/slide\d+\.xml$/.test(n)).sort((a, b) => a.match(/\d+/)[0] - b.match(/\d+/)[0]);
@@ -40,20 +34,35 @@ async function read(blob, ext) {
 }
 
 export default function Viewer({ item, drv, onSave, onClose, onDownload, ask }) {
-  const [data, setData] = useState(), [edit, setEdit] = useState(), [error, setError] = useState('');
+  const [data, setData] = useState(item.isNew ? { kind: 'code', text: null } : undefined), [edit, setEdit] = useState(item.isNew ? '' : undefined), [pic, setPic] = useState(), [error, setError] = useState('');
   const ext = item.name.split('.').pop().toLowerCase();
   useEffect(() => {
+    if (item.isNew) return;
     let url, off = false;
     drv.blob(item).then(b => read(b, ext)).then(d => { url = d.url; if (off) url && URL.revokeObjectURL(url); else setData(d); }).catch(e => setError(e.message));
     return () => { off = true; if (url) URL.revokeObjectURL(url); };
   }, []);
+  const change = async (turn, flip, filter) => {
+    const img = new Image(); img.src = data.url; await img.decode();
+    const c = document.createElement('canvas'), w = img.naturalWidth, h = img.naturalHeight;
+    c.width = turn ? h : w; c.height = turn ? w : h;
+    const g = c.getContext('2d');
+    g.filter = filter || 'none'; g.translate(c.width / 2, c.height / 2);
+    if (turn) g.rotate(Math.PI / 2);
+    if (flip) g.scale(-1, 1);
+    g.drawImage(img, -w / 2, -h / 2);
+    c.toBlob(b => { setPic(b); setData({ kind: 'image', url: URL.createObjectURL(b) }); }, MIME[ext], 0.92);
+  };
   const dirty = edit !== undefined && edit !== data?.text;
-  const close = async () => { if (!dirty || await ask({ title: `${item.name}: bỏ thay đổi?`, danger: true })) onClose(); };
+  const close = async () => { if ((!dirty && !pic) || await ask({ title: `${item.name}: bỏ thay đổi?`, danger: true })) onClose(); };
   return <div className="viewer">
     <div className="vbar"><b>{item.name}</b>
       {data?.kind === 'code' && onSave && (edit === undefined ? <button title="Sửa" onClick={() => setEdit(data.text)}><Pencil size={17} /></button> : <button title="Lưu" className="primary" disabled={!dirty} onClick={() => onSave(new File([edit], item.name))}><Save size={17} /></button>)}
+      {data?.kind === 'image' && /^(jpe?g|png|webp)$/.test(ext) && <>
+        {[[RotateCw, 'Xoay', [1]], [FlipHorizontal2, 'Lật', [0, 1]], [Contrast, 'Đen trắng', [0, 0, 'grayscale(1)']], [Sun, 'Sáng hơn', [0, 0, 'brightness(1.15)']]].map(([C, label, args]) => <button key={label} title={label} onClick={() => change(...args)}><C size={17} /></button>)}
+        {pic && onSave && <button title="Lưu" className="primary" onClick={() => onSave(new File([pic], item.name))}><Save size={17} /></button>}</>}
       {data?.url && <a className="btn" title="Mở tab mới" href={data.url} target="_blank" rel="noreferrer" hidden={ext === 'svg'}><ExternalLink size={17} /></a>}
-      <button title="Tải xuống" onClick={onDownload}><Download size={17} /></button>
+      <button title="Tải xuống" hidden={item.isNew} onClick={onDownload}><Download size={17} /></button>
       <button title="Đóng" onClick={close}><X size={17} /></button>
     </div>
     <div className="vbody">

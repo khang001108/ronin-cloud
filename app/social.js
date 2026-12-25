@@ -1,0 +1,107 @@
+'use client';
+import { useEffect, useState } from 'react';
+import { createClient } from '@supabase/supabase-js';
+import * as I from 'lucide-react';
+import { pack, unpack } from '../lib/vault';
+
+const U = process.env.NEXT_PUBLIC_SUPABASE_URL, K = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+const db = U && K ? createClient(U, K) : null;
+const Ava = ({ p }) => (p?.avatar ? <img className="ava" src={p.avatar} alt="" /> : <span className="ava">{p?.name?.[0]?.toUpperCase()}</span>);
+
+export default function Social({ view, send, onSent, creds, onPull, ask, say }) {
+  const [me, setMe] = useState(), [people, setPeople] = useState({}), [friends, setFriends] = useState([]), [msgs, setMsgs] = useState([]);
+  const [chat, setChat] = useState(), [text, setText] = useState(''), [to, setTo] = useState([]), [form, setForm] = useState({});
+  const ok = r => { if (r.error) { say(r.error.message); throw r.error; } return r.data; };
+
+  async function load() {
+    const [f, m] = await Promise.all([db.from('friends').select('*'), db.from('messages').select('*').order('id', { ascending: false }).limit(200)]);
+    const ids = [...new Set([me, ...ok(f).flatMap(x => [x.from_id, x.to_id])])];
+    setPeople(Object.fromEntries(ok(await db.from('profiles').select('*').in('id', ids)).map(p => [p.id, p])));
+    setFriends(f.data); setMsgs(ok(m).reverse());
+  }
+  useEffect(() => {
+    if (!db) return;
+    const { data } = db.auth.onAuthStateChange((_, s) => setMe(s?.user.id));
+    return () => data.subscription.unsubscribe();
+  }, []);
+  useEffect(() => {
+    if (!me) return;
+    load();
+    const ch = db.channel('live').on('postgres_changes', { event: '*', schema: 'public' }, load).subscribe();
+    return () => { db.removeChannel(ch); };
+  }, [me]);
+
+  const shown = ['friends', 'shared', 'me'].includes(view);
+  if (!db) return shown ? <p className="empty"><I.PlugZap size={40} /><br />Chưa cấu hình Supabase.</p> : null;
+  if (!me) return shown || send ? <form className="card login" onSubmit={async e => {
+    e.preventDefault();
+    const signup = e.nativeEvent.submitter.value === 'new';
+    const r = await (signup ? db.auth.signUp(form) : db.auth.signInWithPassword(form));
+    say(r.error ? r.error.message : signup && !r.data.session ? 'Kiểm tra email để xác nhận' : 'OK');
+  }}>
+    <I.CircleUserRound size={40} />
+    <input type="email" required placeholder="Email" onChange={e => setForm({ ...form, email: e.target.value })} />
+    <input type="password" required minLength={8} placeholder="Mật khẩu" onChange={e => setForm({ ...form, password: e.target.value })} />
+    <button className="primary"><I.LogIn size={17} />Đăng nhập</button><button value="new"><I.UserPlus size={17} />Tạo tài khoản</button>
+    {send && <button type="button" onClick={onSent}><I.X size={17} />Đóng</button>}
+  </form> : null;
+
+  const mine = people[me];
+  const pals = friends.filter(f => f.ok).map(f => people[f.from_id === me ? f.to_id : f.from_id]).filter(Boolean);
+  const asks = friends.filter(f => !f.ok && f.to_id === me);
+  const post = async rows => { ok(await db.from('messages').insert(rows)); load(); };
+  const addFriend = async () => {
+    const name = await ask({ title: 'Tên tài khoản của bạn bè', value: '' });
+    if (!name) return;
+    const p = ok(await db.from('profiles').select('id').eq('name', name).maybeSingle());
+    if (!p || p.id === me) return say('Không tìm thấy');
+    if (friends.some(f => [f.from_id, f.to_id].includes(p.id))) return say('Đã có lời mời');
+    ok(await db.from('friends').insert({ from_id: me, to_id: p.id })); say('Đã gửi lời mời'); load();
+  };
+  const rename = async () => { const name = await ask({ title: 'Tên mới', value: mine.name }); if (name) { ok(await db.from('profiles').update({ name }).eq('id', me)); load(); } };
+  const avatar = async file => {
+    const img = await createImageBitmap(file), c = document.createElement('canvas'), s = Math.min(img.width, img.height);
+    c.width = c.height = 96;
+    c.getContext('2d').drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 96, 96);
+    ok(await db.from('profiles').update({ avatar: c.toDataURL('image/jpeg', 0.8) }).eq('id', me)); load();
+  };
+  const secret = async title => (await ask({ title, fields: [['p', 'Mật khẩu', 'password']] }))?.p;
+  const password = async () => { const p = await secret('Mật khẩu đăng nhập mới'); if (p) { ok(await db.auth.updateUser({ password: p })); say('Đã đổi'); } };
+  const push = async () => {
+    const p = await secret('Mật khẩu mã hóa liên kết');
+    if (!p) return;
+    if (p.length < 8) return say('Tối thiểu 8 ký tự');
+    ok(await db.from('vaults').upsert({ user_id: me, data: await pack(p, creds) })); say('Đã lưu lên đám mây');
+  };
+  const pull = async () => {
+    const row = ok(await db.from('vaults').select('data').maybeSingle());
+    if (!row) return say('Chưa có dữ liệu');
+    const p = await secret('Mật khẩu mã hóa liên kết');
+    if (p) unpack(p, row.data).then(onPull).catch(() => say('Sai mật khẩu'));
+  };
+  const File_ = ({ f }) => <a className="btn" href={/^https:\/\/(mega\.nz|www\.dropbox\.com)\//.test(f.url) ? f.url : undefined} target="_blank" rel="noreferrer">{f.dir ? <I.Folder size={17} className="folder" /> : <I.File size={17} />}{f.name}</a>;
+
+  return <>
+    {view === 'me' && mine && <div className="card login"><Ava p={mine} /><b>{mine.name}</b>
+      <label className="btn"><I.Camera size={17} />Đổi ảnh<input type="file" accept="image/*" hidden onChange={e => e.target.files[0] && avatar(e.target.files[0])} /></label>
+      <button onClick={rename}><I.Pencil size={17} />Đổi tên</button><button onClick={password}><I.KeyRound size={17} />Đổi mật khẩu</button>
+      <button onClick={push}><I.CloudUpload size={17} />Lưu liên kết kho</button><button onClick={pull}><I.CloudDownload size={17} />Tải liên kết về máy này</button>
+      <button onClick={() => db.auth.signOut()}><I.LogOut size={17} />Đăng xuất</button></div>}
+    {view === 'shared' && <ul>{msgs.filter(m => m.to_id === me && m.file).reverse().map(m => <li key={m.id}><Ava p={people[m.from_id]} /><span className="grow"><File_ f={m.file} /></span><small><I.Eye size={13} /> {people[m.from_id]?.name}</small></li>)}</ul>}
+    {view === 'friends' && <div className="chat">
+      <div className="pals"><button onClick={addFriend}><I.UserPlus size={17} />Kết bạn</button>
+        {asks.map(f => <div key={f.from_id} className="row"><Ava p={people[f.from_id]} />{people[f.from_id]?.name}
+          <button title="Đồng ý" onClick={async () => { ok(await db.from('friends').update({ ok: true }).match({ from_id: f.from_id, to_id: me })); load(); }}><I.Check size={15} /></button>
+          <button title="Từ chối" onClick={async () => { ok(await db.from('friends').delete().match({ from_id: f.from_id, to_id: me })); load(); }}><I.X size={15} /></button></div>)}
+        {pals.map(p => <button key={p.id} className={chat === p.id ? 'on' : ''} onClick={() => setChat(p.id)}><Ava p={p} />{p.name}</button>)}
+      </div>
+      {chat && <div className="talk"><div className="log">{msgs.filter(m => [m.from_id, m.to_id].includes(chat)).map(m => <div key={m.id} className={m.from_id === me ? 'me' : ''}>{m.file ? <File_ f={m.file} /> : m.body}</div>)}</div>
+        <form className="row" onSubmit={e => { e.preventDefault(); if (text.trim()) { post({ from_id: me, to_id: chat, body: text.trim() }); setText(''); } }}>
+          <input className="grow" value={text} maxLength={3000} placeholder="Nhắn tin" onChange={e => setText(e.target.value)} /><button className="primary" title="Gửi"><I.Send size={17} /></button></form></div>}
+    </div>}
+    {send && <div className="modal"><form onSubmit={async e => { e.preventDefault(); if (!to.length) return; await post(to.map(id => ({ from_id: me, to_id: id, file: send }))); say('Đã gửi'); setTo([]); onSent(); }}>
+      <b>{send.name}</b>{pals.map(p => <label key={p.id} className="row"><input type="checkbox" checked={to.includes(p.id)} onChange={() => setTo(to.includes(p.id) ? to.filter(x => x !== p.id) : [...to, p.id])} /><Ava p={p} />{p.name}</label>)}
+      {!pals.length && <small>Chưa có bạn bè</small>}
+      <div className="row"><button type="button" onClick={onSent}><I.X size={16} />Hủy</button><button className="primary"><I.Send size={16} />Gửi</button></div></form></div>}
+  </>;
+}
