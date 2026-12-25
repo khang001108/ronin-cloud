@@ -1,4 +1,5 @@
 'use client';
+import { T } from '../lib/tx';
 import { useEffect, useState } from 'react';
 import { db } from '../lib/supa';
 import * as I from 'lucide-react';
@@ -13,6 +14,7 @@ export default function Social({ view, send, onSent, creds, onPull, ask, say, on
   const [me, setMe] = useState(), [people, setPeople] = useState({}), [friends, setFriends] = useState([]), [msgs, setMsgs] = useState([]);
   const [chat, setChat] = useState(), [text, setText] = useState(''), [to, setTo] = useState([]), [form, setForm] = useState({});
   const ok = r => { if (r.error) { say(r.error.message); throw r.error; } return r.data; };
+  useEffect(() => { if (me) db.from('profiles').select('*').eq('id', me).maybeSingle().then(r => r.data && setPeople(p => ({ ...p, [me]: r.data }))); }, [me]);
 
   async function load() {
     const [f, m] = await Promise.all([db.from('friends').select('*'), db.from('messages').select('*').order('id', { ascending: false }).limit(200)]);
@@ -48,11 +50,11 @@ export default function Social({ view, send, onSent, creds, onPull, ask, say, on
     } catch (err) { say(err.message); }
   }}>
     <I.Cloud size={56} className="brand" /><h2>Ronin Share</h2>
-    <input required placeholder="Tên đăng nhập" autoComplete="username" onChange={e => setForm({ ...form, name: e.target.value })} />
-    <input type="password" required placeholder="Mật khẩu" onChange={e => setForm({ ...form, password: e.target.value })} />
-    <button className="primary"><I.LogIn size={17} />Đăng nhập</button><button value="new"><I.UserPlus size={17} />Tạo tài khoản</button>
-    {gate && <button type="button" onClick={() => { localStorage.setItem('guest', '1'); setGuest(true); }}>Dùng không cần tài khoản</button>}
-    {send && <button type="button" onClick={onSent}><I.X size={17} />Đóng</button>}
+    <input required placeholder={T('Tên đăng nhập')} autoComplete="username" onChange={e => setForm({ ...form, name: e.target.value })} />
+    <input type="password" required placeholder={T('Mật khẩu')} onChange={e => setForm({ ...form, password: e.target.value })} />
+    <button className="primary"><I.LogIn size={17} />{T('Đăng nhập')}</button><button value="new"><I.UserPlus size={17} />{T('Tạo tài khoản')}</button>
+    {gate && <button type="button" onClick={() => { localStorage.setItem('guest', '1'); setGuest(true); }}>{T('Dùng không cần tài khoản')}</button>}
+    {send && <button type="button" onClick={onSent}><I.X size={17} />{T('Đóng')}</button>}
   </form> : null;
 
   const mine = people[me];
@@ -74,7 +76,7 @@ export default function Social({ view, send, onSent, creds, onPull, ask, say, on
     c.getContext('2d').drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 96, 96);
     ok(await db.from('profiles').update({ avatar: c.toDataURL('image/jpeg', 0.8) }).eq('id', me)); load();
   };
-  const secret = async title => (await ask({ title, fields: [['p', 'Mật khẩu', 'password']] }))?.p;
+  const secret = async title => (await ask({ title, fields: [['p', T('Mật khẩu'), 'password']] }))?.p;
   const password = async () => { const p = await secret('Mật khẩu đăng nhập mới'); if (p) { ok(await db.auth.updateUser({ password: 'ronin#' + p })); say('Đã đổi'); } };
   const push = async () => {
     const p = await secret('Mật khẩu mã hóa liên kết');
@@ -91,13 +93,13 @@ export default function Social({ view, send, onSent, creds, onPull, ask, say, on
 
   return <>
     {view === 'me' && mine && <div className="card login"><Ava p={mine} /><b>{mine.name}</b>
-      <label className="btn"><I.Camera size={17} />Đổi ảnh<input type="file" accept="image/*" hidden onChange={e => e.target.files[0] && avatar(e.target.files[0])} /></label>
-      <button onClick={rename}><I.Pencil size={17} />Đổi tên</button><button onClick={password}><I.KeyRound size={17} />Đổi mật khẩu</button>
-      <button onClick={push}><I.CloudUpload size={17} />Lưu liên kết kho</button><button onClick={pull}><I.CloudDownload size={17} />Tải liên kết về máy này</button>
+      <label className="btn"><I.Camera size={17} />{T('Đổi ảnh')}<input type="file" accept="image/*" hidden onChange={e => e.target.files[0] && avatar(e.target.files[0])} /></label>
+      <button onClick={rename}><I.Pencil size={17} />{T('Đổi tên')}</button><button onClick={password}><I.KeyRound size={17} />{T('Đổi mật khẩu')}</button>
+      <button onClick={push}><I.CloudUpload size={17} />{T('Lưu liên kết kho')}</button><button onClick={pull}><I.CloudDownload size={17} />{T('Tải liên kết về máy này')}</button>
 </div>}
     {view === 'shared' && <ul>{msgs.filter(m => m.to_id === me && m.file).reverse().map(m => <li key={m.id}><Ava p={people[m.from_id]} /><span className="grow"><File_ f={m.file} /></span><small><I.Eye size={13} /> {people[m.from_id]?.name}</small></li>)}</ul>}
     {view === 'friends' && <div className="chat">
-      <div className="pals"><button onClick={addFriend}><I.UserPlus size={17} />Kết bạn</button>
+      <div className="pals"><button onClick={addFriend}><I.UserPlus size={17} />{T('Kết bạn')}</button>
         {asks.map(f => <div key={f.from_id} className="row"><Ava p={people[f.from_id]} />{people[f.from_id]?.name}
           <button title="Đồng ý" onClick={async () => { ok(await db.from('friends').update({ ok: true }).match({ from_id: f.from_id, to_id: me })); load(); }}><I.Check size={15} /></button>
           <button title="Từ chối" onClick={async () => { ok(await db.from('friends').delete().match({ from_id: f.from_id, to_id: me })); load(); }}><I.X size={15} /></button></div>)}
@@ -105,7 +107,7 @@ export default function Social({ view, send, onSent, creds, onPull, ask, say, on
       </div>
       {chat && <div className="talk"><div className="log">{msgs.filter(m => [m.from_id, m.to_id].includes(chat)).map(m => <div key={m.id} className={m.from_id === me ? 'me' : ''}>{m.file ? <File_ f={m.file} /> : m.body}</div>)}</div>
         <form className="row" onSubmit={e => { e.preventDefault(); if (text.trim()) { post({ from_id: me, to_id: chat, body: text.trim() }); setText(''); } }}>
-          <input className="grow" value={text} maxLength={3000} placeholder="Nhắn tin" onChange={e => setText(e.target.value)} /><button className="primary" title="Gửi"><I.Send size={17} /></button></form></div>}
+          <input className="grow" value={text} maxLength={3000} placeholder={T('Nhắn tin')} onChange={e => setText(e.target.value)} /><button className="primary" title="Gửi"><I.Send size={17} /></button></form></div>}
     </div>}
     {send && <div className="modal"><form onSubmit={async e => { e.preventDefault(); if (!to.length) return; await post(to.map(id => ({ from_id: me, to_id: id, file: send }))); say('Đã gửi'); setTo([]); onSent(); }}>
       <b>{send.name}</b>{pals.map(p => <label key={p.id} className="row"><input type="checkbox" checked={to.includes(p.id)} onChange={() => setTo(to.includes(p.id) ? to.filter(x => x !== p.id) : [...to, p.id])} /><Ava p={p} />{p.name}</label>)}

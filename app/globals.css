@@ -80,3 +80,7 @@ li.run>svg{color:#3b82f6}li.ok>svg,li.ok small{color:#22c55e}li.bad>svg,li.bad s
 :root[data-icons=mono] .lucide{color:inherit}:root[data-icons=thin] .lucide{stroke-width:1.25}:root[data-icons=bold] .lucide{stroke-width:2.75}
 @media(max-width:700px){header{padding:8px}header>button{padding:7px}header strong{font-size:15px;white-space:nowrap;overflow:hidden}header>.brand{flex:none}aside.show{background:var(--card)}main>.cats:first-of-type{grid-template-columns:1fr}.um{left:auto!important;right:8px!important;top:56px!important;bottom:auto!important;width:220px}}
 .toast{z-index:30}
+.sidelogo{display:flex;gap:9px;align-items:center;font-weight:700;font-size:17px;padding:6px 10px}.sidelogo svg{color:var(--accent)}aside>hr{display:block;flex:none;width:100%;margin:6px 0}
+aside .store{align-items:flex-start}.store>span{flex:1;display:grid;gap:4px;text-align:left}.store progress{width:100%}.store small{padding:0;opacity:.7}
+.rows{display:grid;gap:10px}.rows .card{width:100%}
+@media(min-width:701px){.sidelogo,.sidelogo+hr{display:none}}
