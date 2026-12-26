@@ -13,6 +13,7 @@ export default function Social({ view, send, onSent, creds, onPull, ask, say, on
   const [guest, setGuest] = useState(true);
   useEffect(() => setGuest(!!localStorage.getItem('guest')), []);
   const [me, setMe] = useState(), [people, setPeople] = useState({}), [friends, setFriends] = useState([]), [msgs, setMsgs] = useState([]);
+  const [sub, setSub] = useState('chat');
   const [chat, setChat] = useState(), [text, setText] = useState(''), [to, setTo] = useState([]), [form, setForm] = useState({});
   const ok = r => { if (r.error) { say(r.error.message); throw r.error; } return r.data; };
   useEffect(() => { if (me) db.from('profiles').select('*').eq('id', me).maybeSingle().then(r => r.data && setPeople(p => ({ ...p, [me]: r.data }))); }, [me]);
@@ -92,8 +93,9 @@ export default function Social({ view, send, onSent, creds, onPull, ask, say, on
       <button onClick={async () => { if (await ask({ title: T('Xóa tài khoản vĩnh viễn?'), danger: true })) { ok(await db.rpc('delete_me')); await db.auth.signOut(); location.reload(); } }}><I.UserX size={17} />{T('Xóa tài khoản')}</button>
       
 </div>}
-    {view === 'shared' && <ul>{msgs.filter(m => m.to_id === me && m.file).reverse().map(m => <li key={m.id}><Ava p={people[m.from_id]} /><span className="grow"><File_ f={m.file} /></span><small><I.Eye size={13} /> {people[m.from_id]?.name}</small></li>)}</ul>}
-    {view === 'friends' && <div className="chat">
+    {view === 'friends' && <div className="tabs">{[['chat', I.MessageCircle, T('Trò chuyện')], ['got', I.Users, T('Được chia sẻ')]].map(([k, C, l]) => <button key={k} className={sub === k ? 'primary' : ''} onClick={() => setSub(k)}><C size={16} />{l}</button>)}</div>}
+    {view === 'friends' && sub === 'got' && <ul className="got">{msgs.filter(m => m.to_id === me && m.file).reverse().map(m => <li key={m.id}><Ava p={people[m.from_id]} /><span className="grow"><File_ f={m.file} /></span><small><I.Eye size={13} /> {people[m.from_id]?.name}</small></li>)}</ul>}
+    {view === 'friends' && sub === 'chat' && <div className="chat">
       <div className="pals"><button onClick={addFriend}><I.UserPlus size={17} />{T('Kết bạn')}</button>
         {asks.map(f => <div key={f.from_id} className="row"><Ava p={people[f.from_id]} />{people[f.from_id]?.name}
           <button title={T('Đồng ý')} onClick={async () => { ok(await db.from('friends').update({ ok: true }).match({ from_id: f.from_id, to_id: me })); load(); }}><I.Check size={15} /></button>

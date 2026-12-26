@@ -1,7 +1,7 @@
 'use client';
 import { T } from '../lib/tx';
 import { useEffect, useState } from 'react';
-import { Copy, Download, Send, X, Trash2, Pencil, Lock, Eye } from 'lucide-react';
+import { Loader2, Copy, Download, Send, X, Trash2, Pencil, Lock, Eye } from 'lucide-react';
 import QR from 'qrcode';
 import { db } from '../lib/supa';
 import { pack } from '../lib/vault';
@@ -37,7 +37,7 @@ export default function Links({ view, item, onClose, ask, say }) {
           {navigator.share && <button type="button" title={T('Gửi')} onClick={() => navigator.share({ title: item.name, url: made.link }).catch(() => {})}><Send size={17} /></button>}</div></>
         : <>{f.user ? <><input type="password" placeholder={T('Mật khẩu (tùy chọn)')} onChange={e => setF(x => ({ ...x, pw: e.target.value }))} />
           {[['days', T('Hết hạn'), [[0, '∞'], [1, T('1 ngày')], [7, T('7 ngày')], [30, T('30 ngày')]]], ['max', T('Lượt mở'), [[0, '∞'], [1, '1'], [5, '5'], [20, '20']]]].map(([k, l, opts]) => <div key={k} className="chips"><small>{l}</small>{opts.map(([v, n]) => <button type="button" key={v} className={(f[k] || 0) === v ? 'primary' : ''} onClick={() => setF(x => ({ ...x, [k]: v }))}>{n}</button>)}</div>)}</> : <small>{T('Đăng nhập để đặt mật khẩu, hạn dùng và quản lý link.')}</small>}
-          <button className="primary">{T('Tạo link')}</button></>}
+          {item.error ? <small role="alert">{item.error}</small> : <button className="primary" disabled={!item.url}>{item.url ? T('Tạo link') : <><Loader2 size={16} className="spin" />{T('Đang lấy link…')}</>}</button>}</>}
       <button type="button" onClick={onClose}><X size={16} />{T('Đóng')}</button></form></div>}
   </>;
 }

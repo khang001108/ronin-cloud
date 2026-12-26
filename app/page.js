@@ -19,7 +19,7 @@ import 'highlight.js/styles/github-dark.css';
 import { keep, recall } from '../lib/device';
 import { seal, unseal, pack, unpack } from '../lib/vault';
 import { LANGS, tr } from '../lib/i18n';
-const VERSION = '27.0.0';
+const VERSION = '28.0.0';
 const hash = async p => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ronin:' + p)))].map(b => b.toString(16).padStart(2, '0')).join('');
 
 const KINDS = { all: [T('Tất cả'), I.HardDrive], image: [T('Hình ảnh'), I.Image, /\.(jpe?g|png|gif|webp|bmp)$/i], video: ['Video', I.Film, /\.(mp4|webm|mov|mkv|avi|3gp|flv|wmv|m4v)$/i], doc: [T('Tài liệu'), I.FileText, /\.(pdf|docx?|xlsx?|pptx?|txt|csv)$/i], other: ['', I.Archive], recent: ['', I.Clock], fav: ['', I.Star] };
@@ -235,10 +235,19 @@ export default function Page() {
     if (!it.url) return setDoc({ ...it, parent: it.parent ?? (dir?.id || '') });
     download([it]);
   };
-  const share = async it => await gate([it]) && run(async () => {
-    const url = it.url || await acc(it.acc).drv.share(it);
-    logit(T('Chia sẻ'), it.name); setSharing({ name: it.name, url }); put({ shared: [...new Set([...(cfg.shared || []), it.id])] });
-  });
+  // Mở popup ngay, lấy link sau; quá 30 giây thì báo lỗi thay vì quay mãi
+  const share = async it => {
+    if (!await gate([it])) return;
+    const id = Date.now();
+    setSharing({ id, name: it.name });
+    try {
+      let timer;
+      const url = it.url || await Promise.race([acc(it.acc).drv.share(it), new Promise((_, no) => { timer = setTimeout(() => no(new Error(T('MEGA không phản hồi, hãy thử lại'))), 30000); })]);
+      clearTimeout(timer);
+      logit(T('Chia sẻ'), it.name); put({ shared: [...new Set([...(cfg.shared || []), it.id])] });
+      setSharing(x => (x?.id === id ? { ...x, url } : x));
+    } catch (e) { setSharing(x => (x?.id === id ? { ...x, error: err(e.message) } : x)); }
+  };
   const logout = async () => {
     if (me && !await ask({ title: T('Đăng xuất? Liên kết kho trên máy này sẽ bị xóa (đăng nhập lại để lấy về).'), danger: true })) return;
     await db?.auth.signOut(); sessionStorage.clear(); localStorage.removeItem('vault'); localStorage.removeItem('device'); localStorage.removeItem('guest'); ['sync', 'syncUser', 'synced'].forEach(k => localStorage.removeItem(k)); loaded.current = false; failed.current = []; setAccs([]); put({ pw: '', fav: [], locks: [] });
@@ -388,7 +397,7 @@ export default function Page() {
       <div className="sidelogo"><I.Cloud />Ronin Share</div><hr />
       {Object.entries(KINDS).map(([k, [, C]]) => nav(view === 'files' && kind === k, C, t(k), () => { setKind(k); if (k === 'all') pick('all'); else go('files'); }))}
       <hr /><button className={'store' + (view === 'storage' ? ' on' : '')} onClick={() => go('storage')}><I.Layers size={18} /><span>{t('pool')}<progress value={total[0]} max={total[1] || 1} /><small>{size(total[0]) || '0 B'} / {size(total[1]) || '0 B'}</small></span></button>
-      <hr />{nav(view === 'friends', I.MessageCircle, T('Bạn bè'), () => go('friends'))}{nav(view === 'shared', I.Users, T('Bạn bè chia sẻ'), () => go('shared'))}{nav(view === 'log', I.History, T('Lịch sử'), () => go('log'))}
+      <hr />{nav(view === 'friends', I.MessageCircle, T('Bạn bè'), () => go('friends'))}{nav(view === 'links', I.Link, T('Link đã chia sẻ'), () => go('links'))}{nav(view === 'log', I.History, T('Lịch sử'), () => go('log'))}
       <hr />{nav(view === 'trash', I.Trash, T('Thùng rác'), () => { go('trash'); run(loadBin); })}{nav(panel > 0, I.ArrowUpDown, t('trans'), () => { setPanel(2); setMenu(false); })}{nav(view === 'set', I.Settings, t('set'), () => go('set'))}
     </aside>
     <main onContextMenu={e => { if (e.target.closest('input,textarea')) return; e.preventDefault(); if (view === 'files') setCtx({ x: e.clientX, y: e.clientY }); }} className={drag ? 'drag' : ''} onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={e => { e.preventDefault(); setDrag(false); upload([...e.dataTransfer.files]); }}>
@@ -427,8 +436,8 @@ export default function Page() {
         {groups.map(([k, C, list]) => <details key={k} className="card"><summary><C size={17} /> {t(k)} ({list.length})</summary><ul>{list.map(f => <li key={f.key}><span className="name">{f.path}{f.name}</span><small>{size(f.size)}</small>{!ro && <Btn icon={I.Trash2} label={t('del')} disabled={busy} onClick={() => remove([f], true)} />}</li>)}</ul></details>)}
       </> : <>
         {!path.length && kind === 'all' && !q && [T('Đã ghim')].map(title => { const list = tree.filter(i => favs.includes(i.id));
-          return list.length > 0 && <div key={title}><h3>{title}</h3><div className="strip">{list.map(it => <button key={it.key} className="card" title={it.path} onClick={() => it.dir ? (setScope(it.acc), setPath([it])) : open(it)}>{it.dir ? <I.Folder className="folder" /> : (F => <F />)(fileIcon(it.name))}<span>{it.name}</span></button>)}</div></div>; })}
-        <div className="sticky"><nav><Btn icon={I.Home} label={t('store')} onClick={() => pick('all')} /><div className="line">{path.map((p, n) => <button key={p.key} onClick={() => setPath(path.slice(0, n + 1))}><I.ChevronRight size={14} /><I.Folder size={16} className="folder" />{p.name}</button>)}</div></nav>
+          return list.length > 0 && <div key={title}><h3>{title}</h3><div className="strip">{list.map(it => <button key={it.key} className="card" title={it.path} onClick={() => it.dir ? (setScope(it.acc), setPath([it])) : open(it)}>{it.dir ? <I.Folder className="folder" /> : (F => <F />)(fileIcon(it.name))}<span>{it.name}</span>{!it.dir && it.size > 0 && <em className="fsize">{size(it.size)}</em>}</button>)}</div></div>; })}
+        <div className="sticky"><nav><Btn icon={I.Home} label={t('store')} onClick={() => pick('all')}>{!path.length && <b className='hometitle'>{scope === 'all' ? t('all') : acc(scope)?.label}</b>}</Btn><div className="line">{path.map((p, n) => <button key={p.key} onClick={() => setPath(path.slice(0, n + 1))}><I.ChevronRight size={14} /><I.Folder size={16} className="folder" />{p.name}</button>)}</div></nav>
         <div className="bar line">
           {!ro && target?.drv.upload && <Btn icon={I.Plus} label={T('Tạo mới')} className="primary fab" disabled={busy} onClick={e => setCtx({ x: e.clientX, y: e.clientY, list: [[I.FileUp, T('Tải file'), () => document.getElementById('up').click()], target.cred.type === 'mega' && [I.FolderUp, T('Tải thư mục'), () => document.getElementById('updir').click()], target.cred.type === 'mega' && [I.FilePen, T('Ghi chú'), note], [I.FolderPlus, t('folder'), mkdir]] })} />}
           {!ro && target?.drv.addLink && <Btn icon={I.Link} label={t('paste')} onClick={addLink} />}
@@ -451,7 +460,7 @@ export default function Page() {
             <input type="checkbox" aria-label={it.name} checked={on} onChange={() => setSel(on ? sel.filter(x => x !== it.key) : [...sel, it.key])} />
             <button className="name" onClick={() => open(it)}><i className="pic">{!locked && !it.dir && !it.url && it.size < 1e7 && KINDS.image[2].test(it.name) && acc(it.acc) ? <Thumb drv={acc(it.acc).drv} item={it} fallback={C} /> : <C className={it.dir ? 'folder' : ''} />}</i><span>{it.name}</span></button>
             <em className="badges">{locked && <I.Lock size={13} />}{(cfg.star || []).includes(it.id) && <I.Star size={13} />}{favs.includes(it.id) && <I.Pin size={13} />}{(cfg.shared || []).includes(it.id) && <I.Share2 size={13} />}</em>
-            <small className="meta">{acc(it.acc)?.label.split('@')[0]} {size(it.size)}</small>
+            <small className="meta">{acc(it.acc)?.label.split('@')[0]}</small>
             <Btn icon={I.EllipsisVertical} label={T('Tùy chọn')} className="more" onClick={e => show(e.clientX, e.clientY)} />
           </li>; })}</ul>
         {!home && !shown.length && !busy && <p className="empty"><I.Inbox size={48} /><br />{accs.length ? t('empty') : t('add')}</p>}
