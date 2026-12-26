@@ -1,7 +1,9 @@
 'use client';
+import Paint from './paint';
+import Player from './audio';
 import { T } from '../lib/tx';
 import { useEffect, useState } from 'react';
-import { RotateCw, FlipHorizontal2, Contrast, Sun, X, Download, Pencil, Save, Loader2, ExternalLink } from 'lucide-react';
+import { Palette, RotateCw, FlipHorizontal2, Contrast, Sun, X, Download, Pencil, Save, Loader2, ExternalLink } from 'lucide-react';
 
 const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', svg: 'image/svg+xml', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mkv: 'video/x-matroska', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4', flac: 'audio/flac', pdf: 'application/pdf' };
 const CODE = /^(txt|md|log|csv|json|xml|html?|css|jsx?|tsx?|py|c|h|cpp|hpp|cs|java|ino|lua|php|sql|sh|bat|ps1|ini|cfg|yml|yaml|toml|go|rs|kt|swift|rb|vb|asm|gcode|nc|st|jad|mf|env)$/;
@@ -35,6 +37,7 @@ async function read(blob, ext) {
 }
 
 export default function Viewer({ item, drv, onSave, onClose, onDownload, ask }) {
+  const [paint, setPaint] = useState(false);
   const [data, setData] = useState(item.isNew ? { kind: 'code', text: null } : undefined), [edit, setEdit] = useState(item.isNew ? '' : undefined), [pic, setPic] = useState(), [error, setError] = useState('');
   const ext = item.name.split('.').pop().toLowerCase();
   useEffect(() => {
@@ -60,21 +63,23 @@ export default function Viewer({ item, drv, onSave, onClose, onDownload, ask }) 
     <div className="vbar"><b>{item.name}</b>
       {data?.kind === 'code' && onSave && (edit === undefined ? <button title={T('Sửa')} onClick={() => setEdit(data.text)}><Pencil size={17} /></button> : <button title={T('Lưu')} className="primary" disabled={!dirty} onClick={() => onSave(new File([edit], item.name))}><Save size={17} /></button>)}
       {data?.kind === 'image' && /^(jpe?g|png|webp)$/.test(ext) && <>
-        {[[RotateCw, 'Xoay', [1]], [FlipHorizontal2, 'Lật', [0, 1]], [Contrast, 'Đen trắng', [0, 0, 'grayscale(1)']], [Sun, 'Sáng hơn', [0, 0, 'brightness(1.15)']]].map(([C, label, args]) => <button key={label} title={label} onClick={() => change(...args)}><C size={17} /></button>)}
+        <button title={T('Vẽ')} onClick={() => setPaint(!paint)}><Palette size={17} /></button>
+        {[[RotateCw, 'Xoay', [1]], [FlipHorizontal2, T('Lật'), [0, 1]], [Contrast, T('Đen trắng'), [0, 0, 'grayscale(1)']], [Sun, T('Sáng hơn'), [0, 0, 'brightness(1.15)']]].map(([C, label, args]) => <button key={label} title={label} onClick={() => change(...args)}><C size={17} /></button>)}
         {pic && onSave && <button title={T('Lưu')} className="primary" onClick={() => onSave(new File([pic], item.name))}><Save size={17} /></button>}</>}
-      {data?.url && <a className="btn" title="Mở tab mới" href={data.url} target="_blank" rel="noreferrer" hidden={ext === 'svg'}><ExternalLink size={17} /></a>}
+      {data?.url && <a className="btn" title={T('Mở tab mới')} href={data.url} target="_blank" rel="noreferrer" hidden={ext === 'svg'}><ExternalLink size={17} /></a>}
       <button title={T('Tải xuống')} hidden={item.isNew} onClick={onDownload}><Download size={17} /></button>
       <button title={T('Đóng')} onClick={close}><X size={17} /></button>
     </div>
     <div className="vbody">
       {error ? <p>{error}</p> : !data ? <Loader2 className="spin" size={40} />
+        : paint ? <Paint url={data.url} type={MIME[ext]} onDone={b => { setPic(b); setData({ kind: 'image', url: URL.createObjectURL(b) }); setPaint(false); }} />
         : data.kind === 'image' ? <img src={data.url} alt={item.name} />
         : data.kind === 'video' ? <video src={data.url} controls autoPlay />
-        : data.kind === 'audio' ? <audio src={data.url} controls autoPlay />
+        : data.kind === 'audio' ? <Player url={data.url} name={item.name} />
         : data.kind === 'application' ? <iframe src={data.url} title={item.name} />
         : data.kind === 'doc' ? <iframe sandbox="" srcDoc={data.html} title={item.name} />
         : data.kind === 'code' ? (edit === undefined ? <pre><code className="hljs" dangerouslySetInnerHTML={{ __html: data.html }} /></pre> : <textarea value={edit} spellCheck={false} onChange={e => setEdit(e.target.value)} />)
-        : <p>Chưa xem được định dạng này, hãy tải xuống.</p>}
+        : <p>{T('Chưa xem được định dạng này, hãy tải xuống.')}</p>}
     </div>
   </div>;
 }

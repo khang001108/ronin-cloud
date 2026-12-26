@@ -19,10 +19,10 @@ import 'highlight.js/styles/github-dark.css';
 import { keep, recall } from '../lib/device';
 import { seal, unseal, pack, unpack } from '../lib/vault';
 import { LANGS, tr } from '../lib/i18n';
-const VERSION = '25.1.0';
+const VERSION = '26.0.0';
 const hash = async p => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ronin:' + p)))].map(b => b.toString(16).padStart(2, '0')).join('');
 
-const KINDS = { all: ['Tất cả', I.HardDrive], image: ['Hình ảnh', I.Image, /\.(jpe?g|png|gif|webp|bmp)$/i], video: ['Video', I.Film, /\.(mp4|webm|mov|mkv|avi|3gp|flv|wmv|m4v)$/i], doc: ['Tài liệu', I.FileText, /\.(pdf|docx?|xlsx?|pptx?|txt|csv)$/i], other: ['', I.Archive], recent: ['', I.Clock], fav: ['', I.Star] };
+const KINDS = { all: [T('Tất cả'), I.HardDrive], image: [T('Hình ảnh'), I.Image, /\.(jpe?g|png|gif|webp|bmp)$/i], video: ['Video', I.Film, /\.(mp4|webm|mov|mkv|avi|3gp|flv|wmv|m4v)$/i], doc: [T('Tài liệu'), I.FileText, /\.(pdf|docx?|xlsx?|pptx?|txt|csv)$/i], other: ['', I.Archive], recent: ['', I.Clock], fav: ['', I.Star] };
 const COLORS = { orange: '#ff6a13', red: '#e0303a', blue: '#2f6bff', green: '#16a35a', purple: '#8250df', yellow: '#f2b705', pink: '#e8468f' };
 const CATS = [['image', '#ef4650'], ['video', '#2f6bff'], ['doc', '#2fbf5f'], ['other', '#f2c230']];
 const EXT = [/^$/, /$^/, /\.(jpe?g|png|gif|webp|bmp|svg)$/i, /\.(mp4|webm|mov|mkv|avi)$/i, /\.(mp3|wav|ogg|m4a|flac)$/i, /\.(xlsx?|csv)$/i, /\.(docx?|txt|md)$/i, /\.pdf$/i, /\.(zip|rar|7z|jar)$/i, /\.(js|py|c|cpp|cs|ino|java|html|css|json)$/i];
@@ -58,7 +58,7 @@ export default function Page() {
     return { key: cred.type + (cred.email || cred.token?.slice(-8) || ''), label: cred.name || cred.email || SRC[cred.type], cred, drv, quota: await drv.quota?.() };
   };
   const failed = useRef([]);
-  const [opened, setOpened] = useState([]), shut = a => a.cred.lock && !opened.includes(a.key), readOnly = list => list.some(i => acc(i.acc)?.cred.ro) && (say('Kho này chỉ đọc'), true);
+  const [opened, setOpened] = useState([]), shut = a => a.cred.lock && !opened.includes(a.key), readOnly = list => list.some(i => acc(i.acc)?.cred.ro) && (say(T('Kho này chỉ đọc')), true);
   const applyCloud = list => {
     setAccs(x => x.filter(a => a.cred.env || list.some(c => same(c, a.cred))).map(a => { const c = list.find(c => same(c, a.cred)); return c ? { ...a, cred: c, label: c.name || c.email || a.label } : a; }));
     restore(list.filter(c => !accs.some(a => same(c, a.cred))));
@@ -143,7 +143,7 @@ export default function Page() {
           key += '/' + part;
           into = made[key] ||= await to.drv.mkdir(into, part);
         }
-        if (!(await to.drv.list(into)).some(y => !y.dir && y.name === f.name && y.size === f.size)) await to.drv.upload(into, f, p => set({ p, speed: f.size * p / Math.max(0.1, (Date.now() - start) / 1000) })); set({ p: 1 }); logit('Tải lên', f.name); to.quota[0] += f.size; break; }
+        if (!(await to.drv.list(into)).some(y => !y.dir && y.name === f.name && y.size === f.size)) await to.drv.upload(into, f, p => set({ p, speed: f.size * p / Math.max(0.1, (Date.now() - start) / 1000) })); set({ p: 1 }); logit(T('Tải lên'), f.name); to.quota[0] += f.size; break; }
       catch (e) { if (n < 3) { await new Promise(r => setTimeout(r, n * 3000)); continue; } set({ fail: true }); throw e; }
     }
     notify(`${t('up')}: ${t('done')} (${files.length})`, 'upload');
@@ -206,7 +206,7 @@ export default function Page() {
     localStorage.removeItem('pending'); setClip(); setSel([]);
   });
   const paste = () => {
-    if (clip.list.some(it => it.dir && path.some(p => p.key === it.key))) return say('Không thể dán thư mục vào chính nó');
+    if (clip.list.some(it => it.dir && path.some(p => p.key === it.key))) return say(T('Không thể dán thư mục vào chính nó'));
     runPaste({ cut: !!clip.cut, to: target.key, dest: dir?.id || '', list: clip.list.map(({ id, key, acc, name, dir, size }) => ({ id, key, acc, name, dir, size })) });
   };
   const asked = useRef(false);
@@ -214,7 +214,7 @@ export default function Page() {
     const job = JSON.parse(localStorage.getItem('pending') || 'null');
     if (!job || asked.current || busy || ![job.to, ...job.list.map(i => i.acc)].every(acc)) return;
     asked.current = true;
-    ask({ title: `Làm tiếp ${job.cut ? 'di chuyển' : 'sao chép'} đang dở (${job.list.length} mục)?`, danger: true }).then(async ok => {
+    ask({ title: `Làm tiếp ${job.cut ? 'di chuyển' : T('sao chép')} đang dở (${job.list.length} mục)?`, danger: true }).then(async ok => {
       if (!ok) return localStorage.removeItem('pending');
       for (const k of new Set([job.to, ...job.list.map(i => i.acc)])) await acc(k).drv.all?.();
       runPaste(job);
@@ -222,9 +222,9 @@ export default function Page() {
   }, [accs, busy]);
   const take = async (list, cut) => { if (cut && readOnly(list)) return; if (!await gate(list)) return; setClip({ list, cut }); setSel([]); say(T('Mở thư mục đích rồi bấm Dán')); };
   const bulk = (x, y) => setCtx({ x, y, list: [[I.Download, t('dl'), () => download(picked)], [I.Copy, T('Sao chép'), () => take(picked)], !ro && [I.Scissors, T('Di chuyển'), () => take(picked, true)], [I.Pin, T('Ghim'), () => put({ fav: [...new Set([...favs, ...picked.map(i => i.id)])] })], cfg.pw && [I.Lock, T('Khóa / mở khóa'), async () => { if (await gate(picked)) { const all = picked.every(i => locks.includes(i.id)), ids = picked.map(i => i.id); put({ locks: all ? locks.filter(i => !ids.includes(i)) : [...new Set([...locks, ...ids])] }); } }], !ro && [I.Trash2, T('Xóa'), () => remove(picked)]] });
-  const info = it => ask({ title: it.name, choices: { a: acc(it.acc)?.label, s: it.dir ? t('folder') : size(it.size) || '0 B', d: it.date ? new Date(it.date * 1000).toLocaleString(cfg.lang) : '—', l: locks.includes(it.id) ? '🔒 Đã khóa' : 'Không khóa' } });
+  const info = it => ask({ title: it.name, choices: { a: acc(it.acc)?.label, s: it.dir ? t('folder') : size(it.size) || '0 B', d: it.date ? new Date(it.date * 1000).toLocaleString(cfg.lang) : '—', l: locks.includes(it.id) ? '🔒 Đã khóa' : T('Không khóa') } });
   const lock = async it => {
-    if (!cfg.pw) return say('Đặt mật khẩu trong Cài đặt trước');
+    if (!cfg.pw) return say(T('Đặt mật khẩu trong Cài đặt trước'));
     if (await gate([it])) put({ locks: locks.includes(it.id) ? locks.filter(x => x !== it.id) : [...locks, it.id] });
   };
   const flip = (k, id) => { const l = cfg[k] || []; put({ [k]: l.includes(id) ? l.filter(x => x !== id) : [...l, id] }); };
@@ -235,9 +235,9 @@ export default function Page() {
     if (!it.url) return setDoc({ ...it, parent: it.parent ?? (dir?.id || '') });
     download([it]);
   };
-  const share = async it => await gate([it]) && run(async () => (logit('Chia sẻ', it.name), setSharing)({ name: it.name, url: it.url || await acc(it.acc).drv.share(it) }));
+  const share = async it => await gate([it]) && run(async () => (logit(T('Chia sẻ'), it.name), setSharing)({ name: it.name, url: it.url || await acc(it.acc).drv.share(it) }));
   const logout = async () => {
-    if (me && !await ask({ title: 'Đăng xuất? Liên kết kho trên máy này sẽ bị xóa (đăng nhập lại để lấy về).', danger: true })) return;
+    if (me && !await ask({ title: T('Đăng xuất? Liên kết kho trên máy này sẽ bị xóa (đăng nhập lại để lấy về).'), danger: true })) return;
     await db?.auth.signOut(); sessionStorage.clear(); localStorage.removeItem('vault'); localStorage.removeItem('device'); localStorage.removeItem('guest'); ['sync', 'syncUser', 'synced'].forEach(k => localStorage.removeItem(k)); loaded.current = false; failed.current = []; setAccs([]); put({ pw: '', fav: [], locks: [] });
     setTimeout(() => location.reload(), 100);
   };
@@ -245,9 +245,9 @@ export default function Page() {
     const ext = it.name.split('.').pop().toLowerCase(), img = /^(png|jpe?g|webp|gif|bmp)$/.test(ext);
     const blob = await acc(it.acc).drv.blob(it);
     if (mode === 'send') return setSharing(undefined) || await ask({ title: `Gửi ${it.name} sang app khác?` }) && navigator.share({ files: [new File([blob], it.name, { type: img ? 'image/' + ext.replace('jpg', 'jpeg') : 'text/plain' })] });
-    if (!img) { await navigator.clipboard.writeText(await blob.text()); return say('Đã sao chép nội dung'); }
+    if (!img) { await navigator.clipboard.writeText(await blob.text()); return say(T('Đã sao chép nội dung')); }
     const b = await createImageBitmap(blob), c = document.createElement('canvas'); c.width = b.width; c.height = b.height; c.getContext('2d').drawImage(b, 0, 0);
-    await navigator.clipboard.write([new ClipboardItem({ 'image/png': await new Promise(r => c.toBlob(r, 'image/png')) })]); say('Đã sao chép ảnh');
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': await new Promise(r => c.toBlob(r, 'image/png')) })]); say(T('Đã sao chép ảnh'));
   });
   const rename = async it => { if (readOnly([it])) return; if (!await gate([it])) return; const n = await ask({ title: t('newname'), value: it.name }); if (n) act(async () => { await acc(it.acc).drv.rename(it, n); logit('Đổi tên', `${it.name} → ${n}`); }); };
   const remove = async (list, hard) => { if (!readOnly(list) && await gate(list) && await ask({ title: `${t('confirm')} (${list.length})`, danger: true })) act(async () => {
@@ -255,7 +255,7 @@ export default function Page() {
     setSel([]);
     if (view === 'stats') await scan();
   }); };
-  const mkdir = async () => { const n = await ask({ title: t('fname'), value: '' }); if (n) act(async () => { await target.drv.mkdir(dir?.id || '', n); logit('Tạo thư mục', n); }); };
+  const mkdir = async () => { const n = await ask({ title: t('fname'), value: '' }); if (n) act(async () => { await target.drv.mkdir(dir?.id || '', n); logit(T('Tạo thư mục'), n); }); };
   const addLink = async () => {
     const url = await ask({ title: t('paste'), value: '' });
     if (!/^https?:\/\//i.test(url || '')) return;
@@ -277,15 +277,15 @@ export default function Page() {
     setCred(picFor.current, { icon: c.toDataURL('image/jpeg', 0.8) });
   };
   const editAcc = (a, e) => setCtx({ x: e.clientX, y: e.clientY, list: [[I.Pencil, t('newname'), () => renameAcc(a)],
-    [I.Smile, 'Chọn icon', () => setPicking(a)],
+    [I.Smile, T('Chọn icon'), () => setPicking(a)],
     [I.ImageUp, 'Đổi ảnh', () => { picFor.current = a; document.getElementById('accimg').click(); }],
-    [I.Pin, a.cred.pin ? 'Bỏ ghim' : 'Ghim lên đầu', () => setCred(a, { pin: !a.cred.pin })],
-    [I.Star, a.cred.star ? 'Bỏ yêu thích' : 'Yêu thích', () => setCred(a, { star: !a.cred.star })],
-    [a.cred.lock ? I.LockOpen : I.Lock, a.cred.lock ? 'Mở khóa kho' : 'Khóa kho', async () => { if (!cfg.pw) return say('Đặt mật khẩu trong Cài đặt trước'); if (await unlockDrive(a)) { setCred(a, { lock: !a.cred.lock }); setOpened(o => o.filter(k => k !== a.key)); setItems([]); } }],
-    [a.cred.ro ? I.PencilLine : I.Eye, a.cred.ro ? 'Cho phép đọc/ghi' : 'Đặt chỉ đọc', async () => { if (await unlockDrive(a)) setCred(a, { ro: !a.cred.ro }); }]] });
+    [I.Pin, a.cred.pin ? 'Bỏ ghim' : T('Ghim lên đầu'), () => setCred(a, { pin: !a.cred.pin })],
+    [I.Star, a.cred.star ? 'Bỏ yêu thích' : T('Yêu thích'), () => setCred(a, { star: !a.cred.star })],
+    [a.cred.lock ? I.LockOpen : I.Lock, a.cred.lock ? 'Mở khóa kho' : T('Khóa kho'), async () => { if (!cfg.pw) return say(T('Đặt mật khẩu trong Cài đặt trước')); if (await unlockDrive(a)) { setCred(a, { lock: !a.cred.lock }); setOpened(o => o.filter(k => k !== a.key)); setItems([]); } }],
+    [a.cred.ro ? I.PencilLine : I.Eye, a.cred.ro ? 'Cho phép đọc/ghi' : T('Đặt chỉ đọc'), async () => { if (await unlockDrive(a)) setCred(a, { ro: !a.cred.ro }); }]] });
   const unlockDrive = async a => {
     if (!a?.cred.lock || opened.includes(a.key)) return true;
-    if (!cfg.pw) { say('Đặt mật khẩu trong Cài đặt trước'); return false; }
+    if (!cfg.pw) { say(T('Đặt mật khẩu trong Cài đặt trước')); return false; }
     const r = await ask({ title: a.label, fields: [['p', t('pw'), 'password']] });
     if (!r) return false;
     if (await hash(r.p) !== cfg.pw) { say(t('wrong')); return false; }
@@ -329,7 +329,7 @@ export default function Page() {
   }, [working]);
   useEffect(() => { if (kind !== 'all' && !busy) scan().catch(() => {}); }, [kind, accs, busy]);
   // Nút Back của điện thoại: đóng popup, lên thư mục cha, về Tổng quan rồi mới thoát
-  const back = useRef();
+  const back = useRef(), leaving = useRef(false);
   back.current = () => {
     if (box) box.done();
     else if (ctx) setCtx();
@@ -339,12 +339,12 @@ export default function Page() {
     else if (sel.length) setSel([]);
     else if (path.length) setPath(path.slice(0, -1));
     else if (view !== 'files' || scope !== 'all' || kind !== 'all') { setKind('all'); pick('all'); }
-    else return false;
+    else ask({ title: T('Thoát ứng dụng?'), danger: true }).then(ok => { if (ok) { leaving.current = true; history.go(-2); setTimeout(() => window.close(), 300); } });
     return true;
   };
   useEffect(() => {
     const arm = () => { if (!history.state?.ronin) history.pushState({ ...history.state, ronin: true }, ''); };
-    const pop = () => (back.current() ? arm() : history.back());
+    const pop = () => { if (leaving.current) return; back.current(); arm(); };
     addEventListener('click', arm, true); addEventListener('popstate', pop);
     return () => { removeEventListener('click', arm, true); removeEventListener('popstate', pop); };
   }, []);
@@ -372,7 +372,7 @@ export default function Page() {
       <label className="search"><I.Search size={17} /><input type="search" placeholder={t('search')} value={q} onChange={e => { setQ(e.target.value); setView('files'); }} /></label>
       {installer && <Btn icon={I.MonitorDown} label={t('install')} onClick={() => { installer.prompt(); setInstaller(); }} />}
       <Btn icon={{ light: I.Sun, dark: I.Moon, system: I.Monitor }[cfg.theme]} label={t('theme')} onClick={() => { const theme = { light: 'dark', dark: 'system', system: 'light' }[cfg.theme]; put({ theme }); setDraft(d => ({ ...d, theme })); }} />
-      <Btn icon={I.Share2} label={t('share')} onClick={async () => setModal({ url: location.origin, qr: await QR.toDataURL(location.origin, { width: 240 }) })} />
+      <Btn icon={I.RefreshCw} label={t('ref')} onClick={() => run(quotas)} />
       <Btn icon={I.Bell} label={t('notify')} onClick={async () => say(await window.Notification?.requestPermission() || 'denied')} />
       <button className="avabtn" title={T('Tài khoản')} onClick={() => setUm(!um)}>{me?.avatar ? <img className="ava" src={me.avatar} alt="" /> : <I.CircleUserRound size={20} />}</button>
       {um && <div className="ctxbg" onClick={() => setUm(false)}><div className="ctx um">
@@ -384,7 +384,7 @@ export default function Page() {
       <div className="sidelogo"><I.Cloud />Ronin Share</div><hr />
       {Object.entries(KINDS).map(([k, [, C]]) => nav(view === 'files' && kind === k, C, t(k), () => { setKind(k); if (k === 'all') pick('all'); else go('files'); }))}
       <hr /><button className={'store' + (view === 'storage' ? ' on' : '')} onClick={() => go('storage')}><I.Layers size={18} /><span>{t('pool')}<progress value={total[0]} max={total[1] || 1} /><small>{size(total[0]) || '0 B'} / {size(total[1]) || '0 B'}</small></span></button>
-      <hr />{nav(view === 'friends', I.MessageCircle, T('Bạn bè'), () => go('friends'))}{nav(view === 'shared', I.Users, T('Bạn bè chia sẻ'), () => go('shared'))}{nav(view === 'log', I.History, 'Lịch sử', () => go('log'))}
+      <hr />{nav(view === 'friends', I.MessageCircle, T('Bạn bè'), () => go('friends'))}{nav(view === 'shared', I.Users, T('Bạn bè chia sẻ'), () => go('shared'))}{nav(view === 'log', I.History, T('Lịch sử'), () => go('log'))}
       <hr />{nav(view === 'trash', I.Trash, T('Thùng rác'), () => { go('trash'); run(loadBin); })}{nav(panel > 0, I.ArrowUpDown, t('trans'), () => { setPanel(2); setMenu(false); })}{nav(view === 'set', I.Settings, t('set'), () => go('set'))}
     </aside>
     <main onContextMenu={e => { if (e.target.closest('input,textarea')) return; e.preventDefault(); if (view === 'files') setCtx({ x: e.clientX, y: e.clientY }); }} className={drag ? 'drag' : ''} onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={e => { e.preventDefault(); setDrag(false); upload([...e.dataTransfer.files]); }}>
@@ -392,10 +392,10 @@ export default function Page() {
       <Sync creds={creds} ready={!busy && loaded.current} apply={applyCloud} ask={ask} say={say} />
       <Links view={view} item={sharing} onClose={() => setSharing()} ask={ask} say={say} />
       {['friends', 'shared', 'me', 'links'].includes(view) ? null : view === 'set' ? <section className="settings" data-tab={tab}>
-        <div className="card wide" data-g="noti">{[['upload', 'Tải lên xong'], ['download', 'Tải xuống xong'], ['task', 'Sao chép, di chuyển, xóa'], ['message', 'Tin nhắn mới'], ['full', 'Kho sắp đầy']].map(([k, l]) => <label key={k} className="switch">{l}<input type="checkbox" role="switch" checked={cfg.noti?.[k] !== false} onChange={e => { put({ noti: { ...cfg.noti, [k]: e.target.checked } }); if (e.target.checked) window.Notification?.requestPermission(); }} /></label>)}</div>
-        <div className="tabs">{[['ui', I.Palette, T('Giao diện')], ['sec', I.ShieldCheck, T('Bảo mật')], ['store', I.Database, T('Lưu trữ')], ['noti', I.Bell, 'Thông báo'], ['about', I.Info, T('Thông tin')]].map(([k, C, l]) => <button key={k} type="button" className={tab === k ? 'primary' : ''} onClick={() => setTab(k)}><C size={16} />{l}</button>)}{['lang', 'theme', 'mode', 'color', 'layout', 'icons', 'pack'].some(k => draft[k] !== cfg[k]) && <button className="primary apply" onClick={() => { put({ lang: draft.lang, theme: draft.theme, mode: draft.mode, color: draft.color, layout: draft.layout, icons: draft.icons, pack: draft.pack }); setToast(tr(draft.lang)('applied')); setTimeout(() => setToast(''), 3000); }}><I.Check size={17} />{t('apply')}</button>}</div>
+        <div className="card wide" data-g="noti">{[['upload', T('Tải lên xong')], ['download', T('Tải xuống xong')], ['task', T('Sao chép, di chuyển, xóa')], ['message', 'Tin nhắn mới'], ['full', T('Kho sắp đầy')]].map(([k, l]) => <label key={k} className="switch">{l}<input type="checkbox" role="switch" checked={cfg.noti?.[k] !== false} onChange={e => { put({ noti: { ...cfg.noti, [k]: e.target.checked } }); if (e.target.checked) window.Notification?.requestPermission(); }} /></label>)}</div>
+        <div className="tabs">{[['ui', I.Palette, T('Giao diện')], ['sec', I.ShieldCheck, T('Bảo mật')], ['store', I.Database, T('Lưu trữ')], ['noti', I.Bell, T('Thông báo')], ['about', I.Info, T('Thông tin')]].map(([k, C, l]) => <button key={k} type="button" className={tab === k ? 'primary' : ''} onClick={() => setTab(k)}><C size={16} />{l}</button>)}{['lang', 'theme', 'mode', 'color', 'layout', 'icons', 'pack'].some(k => draft[k] !== cfg[k]) && <button className="primary apply" onClick={() => { put({ lang: draft.lang, theme: draft.theme, mode: draft.mode, color: draft.color, layout: draft.layout, icons: draft.icons, pack: draft.pack }); setToast(tr(draft.lang)('applied')); setTimeout(() => setToast(''), 3000); }}><I.Check size={17} />{t('apply')}</button>}</div>
         <div className="card" data-g="store"><span><I.HardDriveDownload size={18} />{T('Sao lưu')}</span><button onClick={backup}><I.Download size={16} />{T('Xuất file')}</button><label className="btn"><I.Upload size={16} />{T('Nhập file')}<input type="file" hidden onChange={e => { if (e.target.files[0]) restoreFile(e.target.files[0]); e.target.value = ''; }} /></label></div>
-        {[['layout', I.LayoutDashboard, T('Bố cục'), { classic: 'Cổ điển', rounded: 'Bo tròn', compact: 'Gọn', glass: 'Kính mờ' }], ['pack', I.Blocks, 'Thư viện icon', { lucide: 'Lucide', tabler: 'Tabler', ph: 'Phosphor', mdi: 'Material' }], ['icons', I.Shapes, T('Bộ icon'), { color: 'Màu', mono: 'Đơn sắc', thin: 'Nét mảnh', bold: 'Nét đậm', emoji: 'Hình ảnh (emoji)' }]].map(([k, C, label, opts]) => <label key={k} data-g="ui" className="card"><span><C size={18} />{label}</span><select value={draft[k] || ''} onChange={e => setDraft(d => ({ ...d, [k]: e.target.value }))}>{Object.entries(opts).map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select></label>)}
+        {[['layout', I.LayoutDashboard, T('Bố cục'), { classic: T('Cổ điển'), rounded: T('Bo tròn'), compact: T('Gọn'), glass: T('Kính mờ') }], ['pack', I.Blocks, T('Thư viện icon'), { lucide: 'Lucide', tabler: 'Tabler', ph: 'Phosphor', mdi: 'Material' }], ['icons', I.Shapes, T('Bộ icon'), { color: T('Màu'), mono: T('Đơn sắc'), thin: T('Nét mảnh'), bold: T('Nét đậm'), emoji: T('Hình ảnh (emoji)') }]].map(([k, C, label, opts]) => <label key={k} data-g="ui" className="card"><span><C size={18} />{label}</span><select value={draft[k] || ''} onChange={e => setDraft(d => ({ ...d, [k]: e.target.value }))}>{Object.entries(opts).map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select></label>)}
         <div data-g="store" className="card wide"><span><I.Link size={18} />{t('links')}</span>
           {accs.map(a => <div className="acc" key={a.key}><I.Database size={18} /><span className="grow">{a.label}<small>{a.cred.email}</small></span><Btn icon={I.Pencil} label={t('newname')} onClick={e => editAcc(a, e)} /><Btn icon={I.Unplug} label={t('disconnect')} onClick={() => drop(a)} /></div>)}
           <Btn icon={I.Plus} label={t('add')} onClick={addAccount}>{t('add')}</Btn></div>
@@ -410,10 +410,10 @@ export default function Page() {
           <button className="primary">{t('save')}</button><small>{t('note')}. {t('auto')}.</small></form>
         <div data-g="about" className="card"><span><I.Info size={18} />{t('about')}</span>Ronin Share · V{VERSION}<small>© 2026 Ronin. All rights reserved.</small></div>
       </section> : view === 'storage' ? <>
-        <div className="bar"><h2 className="grow">{t('pool')}</h2><Btn icon={grid ? I.List : I.LayoutGrid} label="View" onClick={() => setGrid(!grid)} /><Btn icon={I.ChartPie} label={t('stats')} onClick={() => go('stats')} /><Btn icon={I.RefreshCw} label="Đồng bộ" onClick={() => (me ? dispatchEvent(new Event('ronin-pull')) : go('me'))} /><Btn icon={I.Plus} label={t('add')} className="primary" onClick={addAccount} /></div>
+        <div className="bar"><h2 className="grow">{t('pool')}</h2><Btn icon={grid ? I.List : I.LayoutGrid} label="View" onClick={() => setGrid(!grid)} /><Btn icon={I.ChartPie} label={t('stats')} onClick={() => go('stats')} /><Btn icon={I.RefreshCw} label={T('Đồng bộ')} onClick={() => (me ? dispatchEvent(new Event('ronin-pull')) : go('me'))} /><Btn icon={I.Plus} label={t('add')} className="primary" onClick={addAccount} /></div>
         <div className={grid ? 'cats' : 'rows'}>{[{ key: 'all', label: t('pool'), quota: total }, ...sorted].map(a => <div key={a.key} className="acccard">{card(a.key, a.key === 'all' ? I.Layers : I.Database, a.label, a.quota)}
           {a.key !== 'all' && <div><Btn icon={I.Pencil} label={t('newname')} onClick={e => editAcc(a, e)} /><Btn icon={I.Unplug} label={t('disconnect')} onClick={() => drop(a)} /></div>}</div>)}</div>
-      </> : view === 'log' ? <><div className="bar"><h2 className="grow">Lịch sử</h2><Btn icon={I.Trash2} label={t('del')} onClick={() => { setLog([]); localStorage.removeItem('log'); }} /></div><ul>{log.map((l, i) => <li key={l.at + '' + i}><I.History size={17} /><span className="name">{l.action}: {l.name}</span><small>{new Date(l.at).toLocaleString(cfg.lang)}</small></li>)}{!log.length && <p className="empty">{t('empty')}</p>}</ul></> : view === 'trash' ? <ul>{bin.map(f => <li key={f.key}>{(F => <F size={20} />)(fileIcon(f.name))}<span className="name">{f.name}<small className="meta">{acc(f.acc)?.label.split('@')[0]} {size(f.size)}</small></span>
+      </> : view === 'log' ? <><div className="bar"><h2 className="grow">{T('Lịch sử')}</h2><Btn icon={I.Trash2} label={t('del')} onClick={() => { setLog([]); localStorage.removeItem('log'); }} /></div><ul>{log.map((l, i) => <li key={l.at + '' + i}><I.History size={17} /><span className="name">{l.action}: {l.name}</span><small>{new Date(l.at).toLocaleString(cfg.lang)}</small></li>)}{!log.length && <p className="empty">{t('empty')}</p>}</ul></> : view === 'trash' ? <ul>{bin.map(f => <li key={f.key}>{(F => <F size={20} />)(fileIcon(f.name))}<span className="name">{f.name}<small className="meta">{acc(f.acc)?.label.split('@')[0]} {size(f.size)}</small></span>
         {!ro && <><Btn icon={I.ArchiveRestore} label={T('Khôi phục')} disabled={busy} onClick={() => act(async () => { await acc(f.acc).drv.restore(f); await loadBin(); })} />
         <Btn icon={I.Trash2} label={t('del')} disabled={busy} onClick={async () => { if (await ask({ title: `${t('del')}: ${f.name}?`, danger: true })) act(async () => { await acc(f.acc).drv.remove(f, true); await loadBin(); }); }} /></>}</li>)}{!bin.length && <p className="empty">{t('empty')}</p>}</ul>
       : view === 'stats' ? <>
@@ -445,9 +445,9 @@ export default function Page() {
             onTouchStart={e => { const p = e.touches[0]; press.current = { timer: setTimeout(() => { press.current.held = true; show(p.clientX, p.clientY); }, 550) }; }}
             onTouchMove={stop} onTouchEnd={e => { stop(); if (press.current.held) e.preventDefault(); }}>
             <input type="checkbox" aria-label={it.name} checked={on} onChange={() => setSel(on ? sel.filter(x => x !== it.key) : [...sel, it.key])} />
-            <button className="name" onClick={() => open(it)}><i className="pic">{!locked && !it.dir && !it.url && it.size < 3e6 && KINDS.image[2].test(it.name) && acc(it.acc) ? <Thumb drv={acc(it.acc).drv} item={it} fallback={C} /> : <C className={it.dir ? 'folder' : ''} />}</i><span>{it.name}</span></button>
+            <button className="name" onClick={() => open(it)}><i className="pic">{!locked && !it.dir && !it.url && it.size < 1e7 && KINDS.image[2].test(it.name) && acc(it.acc) ? <Thumb drv={acc(it.acc).drv} item={it} fallback={C} /> : <C className={it.dir ? 'folder' : ''} />}</i><span>{it.name}</span></button>
             <small className="meta">{locked && <I.Lock size={13} />}{favs.includes(it.id) && <I.Pin size={12} />} {acc(it.acc)?.label.split('@')[0]} {size(it.size)}</small>
-            <Btn icon={I.EllipsisVertical} label="Tùy chọn" className="more" onClick={e => show(e.clientX, e.clientY)} />
+            <Btn icon={I.EllipsisVertical} label={T('Tùy chọn')} className="more" onClick={e => show(e.clientX, e.clientY)} />
           </li>; })}</ul>
         {!home && !shown.length && !busy && <p className="empty"><I.Inbox size={48} /><br />{accs.length ? t('empty') : t('add')}</p>}
       </>}
@@ -459,7 +459,7 @@ export default function Page() {
     </div>}
     {modal && <div className="modal" onClick={() => setModal()}><div onClick={e => e.stopPropagation()}>
       <Btn icon={I.X} label={T('Đóng')} onClick={() => setModal()} />
-      {modal.img ? <img src={modal.img} alt="Xem trước" /> : <><img src={modal.qr} alt="Mã QR" /><input readOnly value={modal.url} onFocus={e => e.target.select()} /><Btn icon={I.Copy} label={T('Sao chép')} className="primary" onClick={() => navigator.clipboard.writeText(modal.url)}>Sao chép link</Btn></>}
+      {modal.img ? <img src={modal.img} alt={T('Xem trước')} /> : <><img src={modal.qr} alt={T('Mã QR')} /><input readOnly value={modal.url} onFocus={e => e.target.select()} /><Btn icon={I.Copy} label={T('Sao chép')} className="primary" onClick={() => navigator.clipboard.writeText(modal.url)}>{T('Sao chép link')}</Btn></>}
     </div></div>}
     {doc && acc(doc.acc) && (() => { const View = doc.rich || doc.name.endsWith('.note') ? Editor : Viewer; return <View key={doc.key} item={doc} drv={acc(doc.acc).drv} ask={ask} onClose={() => setDoc()} onDownload={() => download([doc])}
       onSave={!ro && acc(doc.acc).cred.type === 'mega' ? file => { const to = acc(doc.acc).drv; setDoc(); act(async () => { await to.upload(doc.parent, file, () => {}); if (!doc.isNew) await to.remove(doc); }); } : undefined} />; })()}

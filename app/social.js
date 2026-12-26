@@ -40,18 +40,18 @@ export default function Social({ view, send, onSent, creds, onPull, ask, say, on
 
   useEffect(() => onProfile(people[me]), [people, me]);
   const shown = ['friends', 'shared', 'me'].includes(view);
-  if (!db) return shown ? <p className="empty"><I.PlugZap size={40} /><br />Chưa cấu hình Supabase.</p> : null;
+  if (!db) return shown ? <p className="empty"><I.PlugZap size={40} /><br />{T('Chưa cấu hình Supabase.')}</p> : null;
   const gate = me === null && !guest;
   if (!me) return gate || shown || send ? <form className={gate ? 'gate' : 'card login'} onSubmit={async e => {
     e.preventDefault();
     const signup = e.nativeEvent.submitter?.value === 'new', name = (form.name || '').trim(), raw = form.password || '';
-    if (!name || !raw) return say('Nhập tên và mật khẩu');
+    if (!name || !raw) return say(T('Nhập tên và mật khẩu'));
     try {
       const email = await toEmail(name), password = 'ronin#' + raw;
       let r = await (signup ? db.auth.signUp({ email, password, options: { data: { name } } }) : db.auth.signInWithPassword({ email, password }));
       if (r.error && !signup) { const old = await db.auth.signInWithPassword({ email, password: raw }); if (!old.error) r = old; }
       if (r.data?.session) { localStorage.setItem('sync', await syncKey(raw, r.data.user.id)); localStorage.setItem('syncUser', r.data.user.id); }
-      say(r.error ? r.error.message : signup && !r.data.session ? 'Hãy tắt Confirm email trong Supabase' : 'Thành công');
+      say(r.error ? r.error.message : signup && !r.data.session ? 'Hãy tắt Confirm email trong Supabase' : T('Thành công'));
     } catch (err) { say(err.message); }
   }}>
     <I.Cloud size={56} className="brand" /><h2>Ronin Share</h2>
@@ -67,14 +67,14 @@ export default function Social({ view, send, onSent, creds, onPull, ask, say, on
   const asks = friends.filter(f => !f.ok && f.to_id === me);
   const post = async rows => { ok(await db.from('messages').insert(rows)); load(); };
   const addFriend = async () => {
-    const name = await ask({ title: 'Tên tài khoản của bạn bè', value: '' });
+    const name = await ask({ title: T('Tên tài khoản của bạn bè'), value: '' });
     if (!name) return;
     const p = ok(await db.from('profiles').select('id').eq('name', name).maybeSingle());
-    if (!p || p.id === me) return say('Không tìm thấy');
-    if (friends.some(f => [f.from_id, f.to_id].includes(p.id))) return say('Đã có lời mời');
-    ok(await db.from('friends').insert({ from_id: me, to_id: p.id })); say('Đã gửi lời mời'); load();
+    if (!p || p.id === me) return say(T('Không tìm thấy'));
+    if (friends.some(f => [f.from_id, f.to_id].includes(p.id))) return say(T('Đã có lời mời'));
+    ok(await db.from('friends').insert({ from_id: me, to_id: p.id })); say(T('Đã gửi lời mời')); load();
   };
-  const rename = async () => { const name = await ask({ title: 'Tên mới', value: mine.name }); if (name) { ok(await db.from('profiles').update({ name }).eq('id', me)); load(); } };
+  const rename = async () => { const name = await ask({ title: T('Tên mới'), value: mine.name }); if (name) { ok(await db.from('profiles').update({ name }).eq('id', me)); load(); } };
   const avatar = async file => {
     const img = await createImageBitmap(file), c = document.createElement('canvas'), s = Math.min(img.width, img.height);
     c.width = c.height = 96;
@@ -82,7 +82,7 @@ export default function Social({ view, send, onSent, creds, onPull, ask, say, on
     ok(await db.from('profiles').update({ avatar: c.toDataURL('image/jpeg', 0.8) }).eq('id', me)); load();
   };
   const secret = async title => (await ask({ title, fields: [['p', T('Mật khẩu'), 'password']] }))?.p;
-  const password = async () => { const p = await secret('Mật khẩu đăng nhập mới'); if (p) { ok(await db.auth.updateUser({ password: 'ronin#' + p })); localStorage.setItem('sync', await syncKey(p, me)); dispatchEvent(new Event('ronin-sync')); say('Đã đổi'); } };
+  const password = async () => { const p = await secret(T('Mật khẩu đăng nhập mới')); if (p) { ok(await db.auth.updateUser({ password: 'ronin#' + p })); localStorage.setItem('sync', await syncKey(p, me)); dispatchEvent(new Event('ronin-sync')); say(T('Đã đổi')); } };
   const File_ = ({ f }) => <a className="btn" href={/^https:\/\/(mega\.nz|www\.dropbox\.com)\//.test(f.url) ? f.url : undefined} target="_blank" rel="noreferrer">{f.dir ? <I.Folder size={17} className="folder" /> : <I.File size={17} />}{f.name}</a>;
 
   return <>
@@ -96,8 +96,8 @@ export default function Social({ view, send, onSent, creds, onPull, ask, say, on
     {view === 'friends' && <div className="chat">
       <div className="pals"><button onClick={addFriend}><I.UserPlus size={17} />{T('Kết bạn')}</button>
         {asks.map(f => <div key={f.from_id} className="row"><Ava p={people[f.from_id]} />{people[f.from_id]?.name}
-          <button title="Đồng ý" onClick={async () => { ok(await db.from('friends').update({ ok: true }).match({ from_id: f.from_id, to_id: me })); load(); }}><I.Check size={15} /></button>
-          <button title="Từ chối" onClick={async () => { ok(await db.from('friends').delete().match({ from_id: f.from_id, to_id: me })); load(); }}><I.X size={15} /></button></div>)}
+          <button title={T('Đồng ý')} onClick={async () => { ok(await db.from('friends').update({ ok: true }).match({ from_id: f.from_id, to_id: me })); load(); }}><I.Check size={15} /></button>
+          <button title={T('Từ chối')} onClick={async () => { ok(await db.from('friends').delete().match({ from_id: f.from_id, to_id: me })); load(); }}><I.X size={15} /></button></div>)}
         {pals.map(p => <button key={p.id} className={chat === p.id ? 'on' : ''} onClick={() => setChat(p.id)}><Ava p={p} />{p.name}</button>)}
       </div>
       {chat && <div className="talk"><button onClick={async () => { if (await ask({ title: T('Xóa bạn?'), danger: true })) { ok(await db.from('friends').delete().or(`and(from_id.eq.${me},to_id.eq.${chat}),and(from_id.eq.${chat},to_id.eq.${me})`)); setChat(); load(); } }}><I.UserMinus size={16} />{T('Xóa bạn')}</button><div className="log">{msgs.filter(m => [m.from_id, m.to_id].includes(chat)).map(m => <div key={m.id} className={m.from_id === me ? 'me' : ''}>{m.file ? <File_ f={m.file} /> : m.body}{m.from_id === me && <button className="unsend" title={T('Thu hồi')} onClick={async () => { ok(await db.from('messages').delete().eq('id', m.id)); load(); }}><I.Undo2 size={13} /></button>}</div>)}</div>
@@ -106,7 +106,7 @@ export default function Social({ view, send, onSent, creds, onPull, ask, say, on
     </div>}
     {send && <div className="modal"><form onSubmit={async e => { e.preventDefault(); if (!to.length) return; await post(to.map(id => ({ from_id: me, to_id: id, file: send }))); say(T('Đã gửi')); setTo([]); onSent(); }}>
       <b>{send.name}</b>{pals.map(p => <label key={p.id} className="row"><input type="checkbox" checked={to.includes(p.id)} onChange={() => setTo(to.includes(p.id) ? to.filter(x => x !== p.id) : [...to, p.id])} /><Ava p={p} />{p.name}</label>)}
-      {!pals.length && <small>Chưa có bạn bè</small>}
+      {!pals.length && <small>{T('Chưa có bạn bè')}</small>}
       <div className="row"><button type="button" onClick={onSent}><I.X size={16} />{T('Hủy')}</button><button className="primary"><I.Send size={16} />{T('Gửi')}</button></div></form></div>}
   </>;
 }

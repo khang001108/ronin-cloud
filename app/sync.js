@@ -1,4 +1,5 @@
 'use client';
+import { T } from '../lib/tx';
 import { useEffect, useRef, useState } from 'react';
 import { db } from '../lib/supa';
 import { pack, unpack, syncKey } from '../lib/vault';
@@ -22,7 +23,7 @@ export default function Sync({ creds, ready, apply, ask, say }) {
     const uid = user.id;
     let key = localStorage.getItem('sync');
     if (!key || localStorage.getItem('syncUser') !== uid) {
-      const p = await secret('Nhập mật khẩu đăng nhập để bật đồng bộ');
+      const p = await secret(T('Nhập mật khẩu đăng nhập để bật đồng bộ'));
       if (!p) return;
       let r = await db.auth.signInWithPassword({ email: user.email, password: 'ronin#' + p });
       if (r.error) r = await db.auth.signInWithPassword({ email: user.email, password: p });
@@ -34,12 +35,12 @@ export default function Sync({ creds, ready, apply, ask, say }) {
     let cloud = [];
     if (row) {
       try { cloud = await unpack(key, row.data); } catch {
-        const p = await secret('Nhập mật khẩu đăng nhập mới, hoặc mật khẩu đã dùng khi Lưu liên kết kho');
+        const p = await secret(T('Nhập mật khẩu đăng nhập mới, hoặc mật khẩu đã dùng khi Lưu liên kết kho'));
         if (!p) return;
         try { cloud = await unpack(p, row.data); }
         catch {
           try { key = await syncKey(p, uid); cloud = await unpack(key, row.data); }
-          catch { return say('Sai mật khẩu, dữ liệu trên mây được giữ nguyên'); }
+          catch { return say(T('Sai mật khẩu, dữ liệu trên mây được giữ nguyên')); }
         }
       }
     }
@@ -49,7 +50,7 @@ export default function Sync({ creds, ready, apply, ask, say }) {
     const list = localStorage.getItem('synced') === uid && cloud.length ? cloud : [...cloud, ...local.filter(a => !cloud.some(c => same(a, c)))];
     localStorage.setItem('synced', uid);
     apply(list); setOn(uid);
-    say(list.length ? `Đồng bộ: ${list.length} kho` : 'Trên mây chưa có kho nào. Hãy mở web trên máy đang có kho trước.');
+    say(list.length ? `Đồng bộ: ${list.length} kho` : T('Trên mây chưa có kho nào. Hãy mở web trên máy đang có kho trước.'));
   }
 
   useEffect(() => {

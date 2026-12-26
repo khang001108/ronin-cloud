@@ -21,22 +21,22 @@ export default function Links({ view, item, onClose, ask, say }) {
     show(`${location.origin}/s#${data.id}`);
   };
   const edit = async r => {
-    const o = await ask({ title: r.name, fields: [['days', 'Hết hạn sau (ngày, 0 = không)', 'number'], ['max', 'Số lượt mở tối đa (0 = không)', 'number']] });
+    const o = await ask({ title: r.name, fields: [['days', T('Hết hạn sau (ngày, 0 = không)'), 'number'], ['max', T('Số lượt mở tối đa (0 = không)'), 'number']] });
     if (o) { await db.from('shares').update({ ...limits(o), views: 0 }).eq('id', r.id); load(); }
   };
   return <>
     {view === 'links' && <ul>{rows.map(r => <li key={r.id}>{r.locked && <Lock size={15} />}<span className="grow">{r.name}<small className="meta"><Eye size={12} />{r.views}/{r.max_views || '∞'} · {r.expires_at ? new Date(r.expires_at).toLocaleDateString() : '∞'}</small></span>
       <button title={T('Sao chép')} onClick={() => { navigator.clipboard.writeText(`${location.origin}/s#${r.id}`); say(T('Đã sao chép')); }}><Copy size={16} /></button>
-      <button title="Sửa giới hạn" onClick={() => edit(r)}><Pencil size={16} /></button>
+      <button title={T('Sửa giới hạn')} onClick={() => edit(r)}><Pencil size={16} /></button>
       <button title={T('Xóa')} onClick={async () => { if (await ask({ title: `Xóa link ${r.name}?`, danger: true })) { await db.from('shares').delete().eq('id', r.id); load(); } }}><Trash2 size={16} /></button></li>)}
-      {!rows.length && <p className="empty">Chưa có link nào (cần đăng nhập)</p>}</ul>}
+      {!rows.length && <p className="empty">{T('Chưa có link nào (cần đăng nhập)')}</p>}</ul>}
     {item && <div className="modal"><form onSubmit={create}><b>{item.name}</b>
       {made ? <><img src={made.qr} alt="QR" /><input readOnly value={made.link} onFocus={e => e.target.select()} />
-        <div className="row"><button type="button" title="Sao chép link" onClick={() => { navigator.clipboard.writeText(made.link); say(T('Đã sao chép')); }}><Copy size={17} /></button>
-          <a className="btn" title="Lưu ảnh QR" href={made.qr} download="ronin-qr.png"><Download size={17} /></a>
+        <div className="row"><button type="button" title={T('Sao chép link')} onClick={() => { navigator.clipboard.writeText(made.link); say(T('Đã sao chép')); }}><Copy size={17} /></button>
+          <a className="btn" title={T('Lưu ảnh QR')} href={made.qr} download="ronin-qr.png"><Download size={17} /></a>
           {navigator.share && <button type="button" title={T('Gửi')} onClick={() => navigator.share({ title: item.name, url: made.link }).catch(() => {})}><Send size={17} /></button>}</div></>
-        : <>{f.user ? <><input type="password" placeholder="Mật khẩu (tùy chọn)" onChange={e => setF(x => ({ ...x, pw: e.target.value }))} />
-          {[['days', 'Hết hạn', [[0, '∞'], [1, '1 ngày'], [7, '7 ngày'], [30, '30 ngày']]], ['max', 'Lượt mở', [[0, '∞'], [1, '1'], [5, '5'], [20, '20']]]].map(([k, l, opts]) => <div key={k} className="chips"><small>{l}</small>{opts.map(([v, n]) => <button type="button" key={v} className={(f[k] || 0) === v ? 'primary' : ''} onClick={() => setF(x => ({ ...x, [k]: v }))}>{n}</button>)}</div>)}</> : <small>Đăng nhập để đặt mật khẩu, hạn dùng và quản lý link.</small>}
+        : <>{f.user ? <><input type="password" placeholder={T('Mật khẩu (tùy chọn)')} onChange={e => setF(x => ({ ...x, pw: e.target.value }))} />
+          {[['days', T('Hết hạn'), [[0, '∞'], [1, T('1 ngày')], [7, T('7 ngày')], [30, T('30 ngày')]]], ['max', T('Lượt mở'), [[0, '∞'], [1, '1'], [5, '5'], [20, '20']]]].map(([k, l, opts]) => <div key={k} className="chips"><small>{l}</small>{opts.map(([v, n]) => <button type="button" key={v} className={(f[k] || 0) === v ? 'primary' : ''} onClick={() => setF(x => ({ ...x, [k]: v }))}>{n}</button>)}</div>)}</> : <small>{T('Đăng nhập để đặt mật khẩu, hạn dùng và quản lý link.')}</small>}
           <button className="primary">{T('Tạo link')}</button></>}
       <button type="button" onClick={onClose}><X size={16} />{T('Đóng')}</button></form></div>}
   </>;

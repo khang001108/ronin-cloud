@@ -1,4 +1,5 @@
 'use client';
+import { T, setLang } from '../../lib/tx';
 import { useEffect, useState } from 'react';
 import { Cloud, Download, File, Folder, Lock, Loader2 } from 'lucide-react';
 import { db } from '../../lib/supa';
@@ -13,12 +14,13 @@ export default function Guest() {
     try { const { File: Mega } = await import('megajs'); const n = Mega.fromURL(u); await n.loadAttributes(); setNode(n); setBusy(false); } catch (e) { fail(e.message); }
   };
   useEffect(() => {
+    setLang(JSON.parse(localStorage.getItem('cfg') || '{}').lang);
     const h = location.hash.slice(1);
     if (h.startsWith('u=')) return void openUrl(decodeURIComponent(h.slice(2)));
-    if (!db || !h) return fail('Link không hợp lệ');
+    if (!db || !h) return fail(T('Link không hợp lệ'));
     db.rpc('get_share', { sid: h }).then(({ data }) => {
       const r = data?.[0];
-      if (!r) return fail('Link đã hết hạn, hết lượt hoặc bị xóa');
+      if (!r) return fail(T('Link đã hết hạn, hết lượt hoặc bị xóa'));
       if (r.locked) { setLocked(r); setBusy(false); } else openUrl(r.data);
     });
   }, []);
@@ -31,7 +33,7 @@ export default function Guest() {
   const tree = n => n.directory ? (n.children || []).flatMap(tree) : [n];
   return <div className="card guest"><h2><Cloud /> Ronin Share</h2>
     {busy && <Loader2 className="spin" />}<p>{msg}</p>
-    {locked && !url && <form onSubmit={e => { e.preventDefault(); unpack(pw, locked.data).then(openUrl).catch(() => setMsg('Sai mật khẩu')); }}><Lock /><input type="password" placeholder="Mật khẩu" onChange={e => setPw(e.target.value)} /><button className="primary">Mở</button></form>}
+    {locked && !url && <form onSubmit={e => { e.preventDefault(); unpack(pw, locked.data).then(openUrl).catch(() => setMsg(T('Sai mật khẩu'))); }}><Lock /><input type="password" placeholder="Mật khẩu" onChange={e => setPw(e.target.value)} /><button className="primary">Mở</button></form>}
     {node && <ul>{tree(node).map(row)}</ul>}
     {url && !node && !busy && /^https:\/\/www\.dropbox\.com\//.test(url) && <a className="btn primary" href={url}>Mở file</a>}
   </div>;
