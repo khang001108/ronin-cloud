@@ -36,7 +36,7 @@ async function read(blob, ext) {
   return { kind: 'none' };
 }
 
-export default function Viewer({ item, drv, onSave, onClose, onDownload, ask }) {
+export default function Viewer({ item, drv, art, onStep, onSave, onClose, onDownload, ask }) {
   const [paint, setPaint] = useState(false);
   const [data, setData] = useState(item.isNew ? { kind: 'code', text: null } : undefined), [edit, setEdit] = useState(item.isNew ? '' : undefined), [pic, setPic] = useState(), [error, setError] = useState('');
   const ext = item.name.split('.').pop().toLowerCase();
@@ -83,7 +83,7 @@ export default function Viewer({ item, drv, onSave, onClose, onDownload, ask }) 
         : paint ? <Paint url={data.url} type={MIME[ext]} onDone={b => { setPic(b); setData({ kind: 'image', url: URL.createObjectURL(b) }); setPaint(false); }} />
         : data.kind === 'image' ? <img src={data.url} alt={item.name} />
         : data.kind === 'video' ? <video src={data.url} controls autoPlay />
-        : data.kind === 'audio' ? <Player url={data.url} name={item.name} />
+        : data.kind === 'audio' ? <Player url={data.url} name={item.name} art={art} onStep={onStep} />
         : data.kind === 'application' ? <iframe src={data.url} title={item.name} />
         : data.kind === 'doc' ? <iframe sandbox="" srcDoc={data.html} title={item.name} />
         : data.kind === 'code' ? (edit === undefined ? <pre><code className="hljs" dangerouslySetInnerHTML={{ __html: data.html }} /></pre> : <textarea value={edit} spellCheck={false} onChange={e => setEdit(e.target.value)} />)

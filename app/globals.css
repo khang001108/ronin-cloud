@@ -129,3 +129,7 @@ aside .store small{display:block!important}
 .hometitle{font-size:19px;font-weight:800;white-space:nowrap}.fsize{font-style:normal;font-size:11px;opacity:.6;white-space:nowrap}
 ul:not(.grid) li .name{flex-wrap:wrap;row-gap:0}ul:not(.grid) li .name .fsize{flex-basis:100%;text-align:left;padding-left:33px}.grid .name .fsize{width:100%;text-align:center}
 .got{margin-top:10px}.got li{border:1px solid var(--line);border-radius:12px;margin-bottom:8px;padding:10px}
+.player{position:relative;overflow:hidden;gap:22px;background:#0c0c0c}.player .bg{position:absolute;inset:-60px;background-size:cover;background-position:center;filter:blur(50px) brightness(.4)}.player>*:not(.bg){position:relative}
+.disc{width:min(72vw,320px);height:min(72vw,320px);border:4px solid #ffffff55;flex:none}.player>b{font-size:20px;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.seek{width:min(440px,100%);display:flex;flex-wrap:wrap;justify-content:space-between}.seek input{width:100%;accent-color:#fff;background:none;border:0;padding:0}
+.keys{width:min(440px,100%);display:flex;justify-content:space-between;align-items:center}.keys button{background:none;border:0;color:#fff}.keys .lit{color:#a855f7}.keys .main{width:72px;height:72px;border:3px solid #fff;border-radius:50%;justify-content:center}.keys .lucide{color:inherit}

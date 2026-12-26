@@ -11,6 +11,7 @@ import Editor from './editor';
 import Social from './social';
 import Links from './links';
 import IconPick from './iconpick';
+import * as feed from '../lib/activity';
 import { fileIcon } from './fileicon';
 import './iconsets.css';
 import Sync, { same } from './sync';
@@ -19,7 +20,7 @@ import 'highlight.js/styles/github-dark.css';
 import { keep, recall } from '../lib/device';
 import { seal, unseal, pack, unpack } from '../lib/vault';
 import { LANGS, tr } from '../lib/i18n';
-const VERSION = '29.0.0';
+const VERSION = '30.0.0';
 const hash = async p => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ronin:' + p)))].map(b => b.toString(16).padStart(2, '0')).join('');
 
 const KINDS = { all: [T('Tất cả'), I.HardDrive], image: [T('Hình ảnh'), I.Image, /\.(jpe?g|png|gif|webp|bmp)$/i], video: ['Video', I.Film, /\.(mp4|webm|mov|mkv|avi|3gp|flv|wmv|m4v)$/i], doc: [T('Tài liệu'), I.FileText, /\.(pdf|docx?|xlsx?|pptx?|txt|csv)$/i], other: ['', I.Archive], recent: ['', I.Clock], fav: ['', I.Star] };
@@ -44,8 +45,21 @@ export default function Page() {
   const say = m => { setToast(err(m)); setTimeout(() => setToast(''), 4000); };
   const [log, setLog] = useState([]), [picking, setPicking] = useState();
   useEffect(() => setLog(JSON.parse(localStorage.getItem('log') || '[]')), []);
-  const logit = (action, name) => setLog(l => { const n = [{ at: Date.now(), action, name }, ...l].slice(0, 300); localStorage.setItem('log', JSON.stringify(n)); return n; });
-  const notify = async (body, kind) => { if (cfg?.noti?.[kind] !== false && window.Notification?.permission === 'granted') (await navigator.serviceWorker.ready).showNotification('Ronin Share', { body, icon: '/icon-192.png' }); };
+  const logit = (action, name, where) => (feed.send(action, where ? `${name} (${where})` : name), setLog)(l => { const n = [{ at: Date.now(), action, name: where ? `${name} (${where})` : name }, ...l].slice(0, 300); localStorage.setItem('log', JSON.stringify(n)); return n; });
+  const [art, setArt] = useState();
+  const songs = () => items.filter(i => /\.(mp3|m4a|wav|ogg|flac|aac)$/i.test(i.name));
+  const step = (d, mix) => { const l = songs(), i = l.findIndex(x => x.id === doc.id); if (l.length < 2) return; const n = l[mix ? (i + 1 + Math.floor(Math.random() * (l.length - 1))) % l.length : (i + d + l.length) % l.length]; setDoc({ ...n, parent: doc.parent }); };
+  useEffect(() => {
+    setArt();
+    if (!doc || !/\.(mp3|m4a|wav|ogg|flac|aac)$/i.test(doc.name)) return;
+    const base = doc.name.replace(/\.\w+$/, '').toLowerCase();
+    const pic = items.find(i => /\.(jpe?g|png|webp)$/i.test(i.name) && (i.name.toLowerCase().startsWith(base) || /^(cover|folder|albumart)/i.test(i.name)));
+    if (pic) acc(pic.acc)?.drv.blob(pic).then(b => setArt(URL.createObjectURL(b))).catch(() => {});
+  }, [doc?.key]);
+  const here = () => [acc(active)?.label || t('pool'), ...path.map(p => p.name)].join('/');
+  useEffect(() => feed.watch(r => { say(`${r.device}: ${r.action} ${r.detail}`); notify(`${r.device}: ${r.action} ${r.detail}`, 'task'); setTick(n => n + 1); }), [me?.id]);
+  useEffect(() => { if (view === 'log') feed.fetchAll().then(rows => rows && setLog(rows.map(r => ({ at: Date.parse(r.at), action: r.action, name: `${r.detail} · ${r.device}` })))); }, [view]);
+  const notify = async (body, kind) => { window.RoninApp && cfg?.noti?.[kind] !== false && window.RoninApp.notify(body); if (cfg?.noti?.[kind] !== false && window.Notification?.permission === 'granted') (await navigator.serviceWorker.ready).showNotification('Ronin Share', { body, icon: '/icon-192.png' }); };
 
   setLang(cfg?.lang);
   async function run(fn) {
@@ -143,7 +157,7 @@ export default function Page() {
           key += '/' + part;
           into = made[key] ||= await to.drv.mkdir(into, part);
         }
-        if (!(await to.drv.list(into)).some(y => !y.dir && y.name === f.name && y.size === f.size)) await to.drv.upload(into, f, p => set({ p, speed: f.size * p / Math.max(0.1, (Date.now() - start) / 1000) })); set({ p: 1 }); logit(T('Tải lên'), f.name); to.quota[0] += f.size; break; }
+        if (!(await to.drv.list(into)).some(y => !y.dir && y.name === f.name && y.size === f.size)) await to.drv.upload(into, f, p => set({ p, speed: f.size * p / Math.max(0.1, (Date.now() - start) / 1000) })); set({ p: 1 }); logit(T('Tải lên'), f.name, here()); to.quota[0] += f.size; break; }
       catch (e) { if (n < 3) { await new Promise(r => setTimeout(r, n * 3000)); continue; } set({ fail: true }); throw e; }
     }
     notify(`${t('up')}: ${t('done')} (${files.length})`, 'upload');
@@ -173,7 +187,7 @@ export default function Page() {
     return false;
   };
   const note = () => setDoc({ name: '', acc: target.key, key: 'new', isNew: true, rich: true, parent: dir?.id || '' });
-  const task = async (title, list, fn) => {
+  const task = async (title, list, fn, where) => {
     const id = crypto.randomUUID(), set = o => setJobs(j => j.map(x => x.id === id ? { ...x, ...o } : x));
     setJobs(j => [{ id, name: `${title} (${list.length})`, p: 0, note: '…' }, ...j]); setPanel(2);
     try {
@@ -181,7 +195,7 @@ export default function Page() {
         const step = (part, name = it.name) => set({ p: (i + Math.min(part, 0.99)) / list.length, note: `${i + 1}/${list.length} · ${name}` });
         step(0); await fn(it, step);
       }
-      set({ p: 1, note: '' }); logit(title, list.map(i => i.name).join(', ')); notify(`${title}: ${t('done')}`, 'task');
+      set({ p: 1, note: '' }); logit(title, list.map(i => (i.dir ? '📁 ' : '') + i.name).join(', '), where || here()); notify(`${title}: ${t('done')}`, 'task');
     } catch (e) { set({ fail: true }); throw e; }
   };
   const runPaste = job => act(async () => {
@@ -202,12 +216,12 @@ export default function Page() {
         if (job.cut) await from.remove(it);
       }
       left = left.filter(x => x.key !== it.key); keepJob();
-    });
+    }, job.route);
     localStorage.removeItem('pending'); setClip(); setSel([]);
   });
   const paste = () => {
     if (clip.list.some(it => it.dir && path.some(p => p.key === it.key))) return say(T('Không thể dán thư mục vào chính nó'));
-    runPaste({ cut: !!clip.cut, to: target.key, dest: dir?.id || '', list: clip.list.map(({ id, key, acc, name, dir, size }) => ({ id, key, acc, name, dir, size })) });
+    runPaste({ route: `${clip.from || ''} → ${here()}`, cut: !!clip.cut, to: target.key, dest: dir?.id || '', list: clip.list.map(({ id, key, acc, name, dir, size }) => ({ id, key, acc, name, dir, size })) });
   };
   const asked = useRef(false);
   useEffect(() => {
@@ -220,7 +234,7 @@ export default function Page() {
       runPaste(job);
     });
   }, [accs, busy]);
-  const take = async (list, cut) => { if (cut && readOnly(list)) return; if (!await gate(list)) return; setClip({ list, cut }); setSel([]); say(T('Mở thư mục đích rồi bấm Dán')); };
+  const take = async (list, cut) => { if (cut && readOnly(list)) return; if (!await gate(list)) return; setClip({ list, cut, from: here() }); setSel([]); say(T('Mở thư mục đích rồi bấm Dán')); };
   const bulk = (x, y) => setCtx({ x, y, list: [[I.Download, t('dl'), () => download(picked)], [I.Copy, T('Sao chép'), () => take(picked)], !ro && [I.Scissors, T('Di chuyển'), () => take(picked, true)], [I.Pin, T('Ghim'), () => put({ fav: [...new Set([...favs, ...picked.map(i => i.id)])] })], cfg.pw && [I.Lock, T('Khóa / mở khóa'), async () => { if (await gate(picked)) { const all = picked.every(i => locks.includes(i.id)), ids = picked.map(i => i.id); put({ locks: all ? locks.filter(i => !ids.includes(i)) : [...new Set([...locks, ...ids])] }); } }], !ro && [I.Trash2, T('Xóa'), () => remove(picked)]] });
   const info = it => ask({ title: it.name, choices: { a: acc(it.acc)?.label, s: it.dir ? t('folder') : size(it.size) || '0 B', d: it.date ? new Date(it.date * 1000).toLocaleString(cfg.lang) : '—', l: locks.includes(it.id) ? '🔒 Đã khóa' : T('Không khóa') } });
   const lock = async it => {
@@ -337,7 +351,8 @@ export default function Page() {
     let lock;
     navigator.wakeLock?.request('screen').then(l => { lock = l; }).catch(() => {});
     addEventListener('beforeunload', warn);
-    return () => { removeEventListener('beforeunload', warn); lock?.release(); };
+    window.RoninApp?.busy(true);
+    return () => { removeEventListener('beforeunload', warn); lock?.release(); window.RoninApp?.busy(false); };
   }, [working]);
   useEffect(() => { if (kind !== 'all' && !busy) scan().catch(() => {}); }, [kind, accs, busy]);
   // Nút Back của điện thoại: đóng popup, lên thư mục cha, về Tổng quan rồi mới thoát
@@ -375,7 +390,7 @@ export default function Page() {
   const picked = source.filter(i => sel.includes(i.key));
   const nav = (on, C, label, click) => <button key={label} title={label} className={on ? 'on' : ''} onClick={click}><C size={18} /><span>{label}</span></button>;
   const total = accs.reduce((n, a) => [n[0] + (a.quota?.[0] || 0), n[1] + (a.quota?.[1] || 0)], [0, 0]);
-  const card = (k, C, label, quota) => <button key={k} title={label} className={'card' + (scope === k ? ' sel' : '') + (quota && quota[0] / quota[1] > 0.9 ? ' high' : quota && quota[0] / quota[1] > 0.7 ? ' mid' : '')} onClick={() => pick(k)}><span>{acc(k)?.cred.icon ? (acc(k).cred.icon.match(/^(data:|https:)/) ? <img className="ava" src={acc(k).cred.icon} alt="" /> : <span className="emo">{acc(k).cred.icon}</span>) : <C size={20} />}<b>{label}</b>{acc(k)?.cred.pin && <I.Pin size={14} />}{acc(k)?.cred.star && <I.Star size={14} />}</span><progress value={quota?.[0] || 0} max={quota?.[1] || 1} /><small>{size(quota?.[0]) || '0 B'} / {size(quota?.[1]) || '∞'}</small></button>;
+  const card = (k, C, label, quota) => <button key={k} title={label} className={'card' + (scope === k ? ' sel' : '') + (quota && quota[0] / quota[1] > 0.9 ? ' high' : quota && quota[0] / quota[1] > 0.7 ? ' mid' : '')} onClick={() => pick(k)}><span>{acc(k)?.cred.icon ? (acc(k).cred.icon.match(/^(data:|https:)/) ? <img className="ava" src={acc(k).cred.icon} alt="" /> : <span className="emo">{acc(k).cred.icon}</span>) : <C size={20} />}<b>{label}</b>{acc(k)?.cred.lock && <I.Lock size={15} />}{acc(k)?.cred.ro && <I.Eye size={15} />}{acc(k)?.cred.pin && <I.Pin size={14} />}{acc(k)?.cred.star && <I.Star size={14} />}</span><progress value={quota?.[0] || 0} max={quota?.[1] || 1} /><small>{size(quota?.[0]) || '0 B'} / {size(quota?.[1]) || '∞'}</small></button>;
   const files = tree.filter(i => !i.dir), seen = {};
   files.forEach(f => (seen[f.name + f.size] ||= []).push(f));
   const groups = [['big', I.Weight, [...files].sort((a, b) => b.size - a.size).slice(0, 10)], ['dup', I.Copy, Object.values(seen).flatMap(g => g.slice(1))], ['hollow', I.FolderX, tree.filter(i => i.empty)]];
@@ -398,7 +413,7 @@ export default function Page() {
       {Object.entries(KINDS).map(([k, [, C]]) => nav(view === 'files' && kind === k, C, t(k), () => { setKind(k); if (k === 'all') pick('all'); else { setPath([]); go('files'); } }))}
       <hr /><button className={'store' + (view === 'storage' ? ' on' : '')} onClick={() => go('storage')}><I.Layers size={18} /><span>{t('pool')}<progress value={total[0]} max={total[1] || 1} /><small>{size(total[0]) || '0 B'} / {size(total[1]) || '0 B'}</small></span></button>
       <hr />{nav(view === 'friends', I.MessageCircle, T('Bạn bè'), () => go('friends'))}{nav(view === 'links', I.Link, T('Link đã chia sẻ'), () => go('links'))}{nav(view === 'log', I.History, T('Lịch sử'), () => go('log'))}
-      <hr />{nav(view === 'trash', I.Trash, T('Thùng rác'), () => { go('trash'); run(loadBin); })}{nav(panel > 0, I.ArrowUpDown, t('trans'), () => { setPanel(2); setMenu(false); })}{nav(view === 'set', I.Settings, t('set'), () => go('set'))}
+      <hr />{nav(view === 'trash', I.Trash, T('Thùng rác'), () => { go('trash'); setSel([]); run(loadBin); })}{nav(panel > 0, I.ArrowUpDown, t('trans'), () => { setPanel(2); setMenu(false); })}{nav(view === 'set', I.Settings, t('set'), () => go('set'))}
     </aside>
     <main onContextMenu={e => { if (e.target.closest('input,textarea')) return; e.preventDefault(); if (view === 'files') setCtx({ x: e.clientX, y: e.clientY }); }} className={drag ? 'drag' : ''} onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={e => { e.preventDefault(); setDrag(false); upload([...e.dataTransfer.files]); }}>
       <Social view={view} send={send} onSent={() => setSend()} creds={accs.filter(a => !a.cred.env).map(a => a.cred)} onPull={restore} ask={ask} say={say} onProfile={setMe} notify={notify} />
@@ -426,9 +441,9 @@ export default function Page() {
         <div className="bar"><h2 className="grow">{t('pool')}</h2><Btn icon={grid ? I.List : I.LayoutGrid} label="View" onClick={() => setGrid(!grid)} /><Btn icon={I.ChartPie} label={t('stats')} onClick={() => go('stats')} /><Btn icon={I.RefreshCw} label={T('Đồng bộ')} onClick={() => (me ? dispatchEvent(new Event('ronin-pull')) : go('me'))} /><Btn icon={I.Plus} label={t('add')} className="primary" onClick={addAccount} /></div>
         <div className={grid ? 'cats' : 'rows'}>{[{ key: 'all', label: t('pool'), quota: total }, ...sorted].map(a => <div key={a.key} className="acccard">{card(a.key, a.key === 'all' ? I.Layers : I.Database, a.label, a.quota)}
           {a.key !== 'all' && <div><Btn icon={I.Pencil} label={t('newname')} onClick={e => editAcc(a, e)} /><Btn icon={I.Unplug} label={t('disconnect')} onClick={() => drop(a)} /></div>}</div>)}</div>
-      </> : view === 'log' ? <><div className="bar"><h2 className="grow">{T('Lịch sử')}</h2><Btn icon={I.Trash2} label={t('del')} onClick={() => { setLog([]); localStorage.removeItem('log'); }} /></div><ul>{log.map((l, i) => <li key={l.at + '' + i}><I.History size={17} /><span className="name">{l.action}: {l.name}</span><small>{new Date(l.at).toLocaleString(cfg.lang)}</small></li>)}{!log.length && <p className="empty">{t('empty')}</p>}</ul></> : view === 'trash' ? <ul>{bin.map(f => <li key={f.key}>{(F => <F size={20} />)(fileIcon(f.name))}<span className="name">{f.name}<small className="meta">{acc(f.acc)?.label.split('@')[0]} {size(f.size)}</small></span>
+      </> : view === 'log' ? <><div className="bar"><h2 className="grow">{T('Lịch sử')}</h2><Btn icon={I.Trash2} label={t('del')} onClick={() => { setLog([]); localStorage.removeItem('log'); feed.wipe(); }} /></div><ul>{log.map((l, i) => <li key={l.at + '' + i}><I.History size={17} /><span className="name">{l.action}: {l.name}</span><small>{new Date(l.at).toLocaleString(cfg.lang)}</small></li>)}{!log.length && <p className="empty">{t('empty')}</p>}</ul></> : view === 'trash' ? <>{!ro && bin.length > 0 && <div className="bar"><Btn icon={I.CheckSquare} label={t('selall')} onClick={() => setSel(sel.length === bin.length ? [] : bin.map(f => f.key))} />{sel.length > 0 && <Btn icon={I.Trash2} label={t('del')} className="primary" disabled={busy} onClick={async () => { const list = bin.filter(f => sel.includes(f.key)); if (await ask({ title: `${t('del')} (${list.length})?`, danger: true })) act(async () => { await task(T('Xóa'), list, f => acc(f.acc).drv.remove(f, true), t('pool')); await loadBin(); }); }}>{sel.length}</Btn>}</div>}<ul>{bin.map(f => <li key={f.key}><input type="checkbox" checked={sel.includes(f.key)} onChange={() => setSel(x => x.includes(f.key) ? x.filter(k => k !== f.key) : [...x, f.key])} />{(F => <F size={20} />)(fileIcon(f.name))}<span className="name">{f.name}<small className="meta">{acc(f.acc)?.label.split('@')[0]} {size(f.size)}</small></span>
         {!ro && <><Btn icon={I.ArchiveRestore} label={T('Khôi phục')} disabled={busy} onClick={() => act(async () => { await acc(f.acc).drv.restore(f); await loadBin(); })} />
-        <Btn icon={I.Trash2} label={t('del')} disabled={busy} onClick={async () => { if (await ask({ title: `${t('del')}: ${f.name}?`, danger: true })) act(async () => { await acc(f.acc).drv.remove(f, true); await loadBin(); }); }} /></>}</li>)}{!bin.length && <p className="empty">{t('empty')}</p>}</ul>
+        <Btn icon={I.Trash2} label={t('del')} disabled={busy} onClick={async () => { if (await ask({ title: `${t('del')}: ${f.name}?`, danger: true })) act(async () => { await acc(f.acc).drv.remove(f, true); await loadBin(); }); }} /></>}</li>)}{!bin.length && <p className="empty">{t('empty')}</p>}</ul></>
       : view === 'stats' ? <>
         <div className="cats">{card('all', I.Layers, t('pool'), total)}{accs.map(a => card(a.key, I.Database, a.label, a.quota))}</div>
         <div className="cats">{['image', 'video', 'doc', 'other'].map(k => { const l = files.filter(f => catOf(f.name) === k), C = KINDS[k][1]; return <div key={k} className="card" title={t(k)}><span><C size={20} /><b>{size(l.reduce((n, f) => n + f.size, 0)) || '0 B'}</b></span><small>{l.length} {t('items')}</small></div>; })}</div>
@@ -475,7 +490,7 @@ export default function Page() {
       <Btn icon={I.X} label={T('Đóng')} onClick={() => setModal()} />
       {modal.img ? <img src={modal.img} alt={T('Xem trước')} /> : <><img src={modal.qr} alt={T('Mã QR')} /><input readOnly value={modal.url} onFocus={e => e.target.select()} /><Btn icon={I.Copy} label={T('Sao chép')} className="primary" onClick={() => navigator.clipboard.writeText(modal.url)}>{T('Sao chép link')}</Btn></>}
     </div></div>}
-    {doc && acc(doc.acc) && (() => { const View = doc.rich || doc.name.endsWith('.note') ? Editor : Viewer; return <View key={doc.key} item={doc} drv={acc(doc.acc).drv} ask={ask} onClose={() => setDoc()} onDownload={() => download([doc])}
+    {doc && acc(doc.acc) && (() => { const View = doc.rich || doc.name.endsWith('.note') ? Editor : Viewer; return <View key={doc.key} item={doc} art={art} onStep={step} drv={acc(doc.acc).drv} ask={ask} onClose={() => setDoc()} onDownload={() => download([doc])}
       onSave={!ro && acc(doc.acc).cred.type === 'mega' ? file => { const to = acc(doc.acc).drv; setDoc(); act(async () => { const id = await to.upload(doc.parent, file, () => {});
         if (!doc.isNew && id !== doc.id) await to.remove(doc); /* ghi đè: bản cũ vào thùng rác */ }); } : undefined} />; })()}
     <input id="accimg" type="file" accept="image/*" hidden onChange={e => { if (e.target.files[0]) accImage(e.target.files[0]); e.target.value = ''; }} />
