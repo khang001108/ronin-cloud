@@ -43,6 +43,14 @@ export default function Viewer({ item, drv, onSave, onClose, onDownload, ask }) 
   useEffect(() => {
     if (item.isNew) return;
     let url, off = false;
+    const media = /^(video|audio)\//.test(MIME[ext] || '') && drv.range && item.size && navigator.serviceWorker?.controller;
+    if (media) {
+      const path = `/stream/${encodeURIComponent(item.id)}`;
+      const serve = e => { if (e.data?.stream === path) drv.range(item, e.data.start, e.data.end).then(b => e.ports[0].postMessage(new Uint8Array(b))).catch(() => e.ports[0].postMessage(null)); };
+      navigator.serviceWorker.addEventListener('message', serve); navigator.serviceWorker.startMessages();
+      setData({ kind: MIME[ext].split('/')[0], url: `${path}?size=${item.size}&type=${encodeURIComponent(MIME[ext])}` });
+      return () => navigator.serviceWorker.removeEventListener('message', serve);
+    }
     drv.blob(item).then(b => read(b, ext)).then(d => { url = d.url; if (off) url && URL.revokeObjectURL(url); else setData(d); }).catch(e => setError(e.message));
     return () => { off = true; if (url) URL.revokeObjectURL(url); };
   }, []);

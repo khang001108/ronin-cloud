@@ -84,7 +84,7 @@ export default function Social({ view, send, onSent, creds, onPull, ask, say, on
   };
   const secret = async title => (await ask({ title, fields: [['p', T('Mật khẩu'), 'password']] }))?.p;
   const password = async () => { const p = await secret(T('Mật khẩu đăng nhập mới')); if (p) { ok(await db.auth.updateUser({ password: 'ronin#' + p })); localStorage.setItem('sync', await syncKey(p, me)); dispatchEvent(new Event('ronin-sync')); say(T('Đã đổi')); } };
-  const File_ = ({ f }) => <a className="btn" href={/^https:\/\/(mega\.nz|www\.dropbox\.com)\//.test(f.url) ? f.url : undefined} target="_blank" rel="noreferrer">{f.dir ? <I.Folder size={17} className="folder" /> : <I.File size={17} />}{f.name}</a>;
+  const File_ = ({ f }) => <a className="btn" href={/^https:\/\/(mega\.nz|www\.dropbox\.com)\//.test(f.url) ? `/s#u=${encodeURIComponent(f.url)}` : undefined} target="_blank" rel="noreferrer">{f.dir ? <I.Folder size={17} className="folder" /> : <I.File size={17} />}{f.name}</a>;
 
   return <>
     {view === 'me' && mine && <div className="card login"><Ava p={mine} /><b>{mine.name}</b>

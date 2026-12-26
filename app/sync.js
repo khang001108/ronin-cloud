@@ -6,7 +6,7 @@ import { pack, unpack, syncKey } from '../lib/vault';
 
 export const same = (a, b) => a.type === b.type && a.email === b.email && a.token === b.token;
 
-export default function Sync({ creds, ready, apply, ask, say }) {
+export default function Sync({ prefs, applyPrefs, creds, ready, apply, ask, say }) {
   const [user, setUser] = useState(), [on, setOn] = useState(), [again, setAgain] = useState(0);
   const pulling = useRef(false), last = useRef();
   useEffect(() => {
@@ -45,6 +45,13 @@ export default function Sync({ creds, ready, apply, ask, say }) {
       }
     }
     localStorage.setItem('sync', key); localStorage.setItem('syncUser', uid);
+    // Cài đặt bảo mật đi theo tài khoản
+    const saved = (await db.auth.getUser()).data.user?.user_metadata?.prefs;
+    if (saved) try {
+      const cloudPrefs = await unpack(key, saved), here = JSON.parse(prefs);
+      if (localStorage.getItem('synced') !== uid) for (const k of ['locks', 'fav', 'star', 'shared']) cloudPrefs[k] = [...new Set([...(cloudPrefs[k] || []), ...here[k]])];
+      applyPrefs({ ...cloudPrefs, pw: cloudPrefs.pw || here.pw });
+    } catch { }
     // Lần đầu trên máy này: gộp kho đang có với kho trên mây. Sau đó: lấy theo mây.
     const local = JSON.parse(creds);
     const list = localStorage.getItem('synced') === uid && cloud.length ? cloud : [...cloud, ...local.filter(a => !cloud.some(c => same(a, c)))];
@@ -67,5 +74,11 @@ export default function Sync({ creds, ready, apply, ask, say }) {
     pack(key, JSON.parse(creds)).then(data => db.from('vaults').upsert({ user_id: user.id, data }))
       .then(r => { if (r.error) { last.current = undefined; say(r.error.message); } });
   }, [on, creds, ready, again]);
+  useEffect(() => {
+    const key = localStorage.getItem('sync');
+    if (!user || on !== user.id || !key) return;
+    const id = setTimeout(() => pack(key, JSON.parse(prefs)).then(data => db.auth.updateUser({ data: { prefs: data } })), 1500);
+    return () => clearTimeout(id);
+  }, [on, prefs, again]);
   return null;
 }

@@ -19,7 +19,7 @@ import 'highlight.js/styles/github-dark.css';
 import { keep, recall } from '../lib/device';
 import { seal, unseal, pack, unpack } from '../lib/vault';
 import { LANGS, tr } from '../lib/i18n';
-const VERSION = '28.0.0';
+const VERSION = '29.0.0';
 const hash = async p => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ronin:' + p)))].map(b => b.toString(16).padStart(2, '0')).join('');
 
 const KINDS = { all: [T('Tất cả'), I.HardDrive], image: [T('Hình ảnh'), I.Image, /\.(jpe?g|png|gif|webp|bmp)$/i], video: ['Video', I.Film, /\.(mp4|webm|mov|mkv|avi|3gp|flv|wmv|m4v)$/i], doc: [T('Tài liệu'), I.FileText, /\.(pdf|docx?|xlsx?|pptx?|txt|csv)$/i], other: ['', I.Archive], recent: ['', I.Clock], fav: ['', I.Star] };
@@ -395,14 +395,14 @@ export default function Page() {
     </header>
     <aside className={menu ? 'show' : ''}>
       <div className="sidelogo"><I.Cloud />Ronin Share</div><hr />
-      {Object.entries(KINDS).map(([k, [, C]]) => nav(view === 'files' && kind === k, C, t(k), () => { setKind(k); if (k === 'all') pick('all'); else go('files'); }))}
+      {Object.entries(KINDS).map(([k, [, C]]) => nav(view === 'files' && kind === k, C, t(k), () => { setKind(k); if (k === 'all') pick('all'); else { setPath([]); go('files'); } }))}
       <hr /><button className={'store' + (view === 'storage' ? ' on' : '')} onClick={() => go('storage')}><I.Layers size={18} /><span>{t('pool')}<progress value={total[0]} max={total[1] || 1} /><small>{size(total[0]) || '0 B'} / {size(total[1]) || '0 B'}</small></span></button>
       <hr />{nav(view === 'friends', I.MessageCircle, T('Bạn bè'), () => go('friends'))}{nav(view === 'links', I.Link, T('Link đã chia sẻ'), () => go('links'))}{nav(view === 'log', I.History, T('Lịch sử'), () => go('log'))}
       <hr />{nav(view === 'trash', I.Trash, T('Thùng rác'), () => { go('trash'); run(loadBin); })}{nav(panel > 0, I.ArrowUpDown, t('trans'), () => { setPanel(2); setMenu(false); })}{nav(view === 'set', I.Settings, t('set'), () => go('set'))}
     </aside>
     <main onContextMenu={e => { if (e.target.closest('input,textarea')) return; e.preventDefault(); if (view === 'files') setCtx({ x: e.clientX, y: e.clientY }); }} className={drag ? 'drag' : ''} onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={e => { e.preventDefault(); setDrag(false); upload([...e.dataTransfer.files]); }}>
       <Social view={view} send={send} onSent={() => setSend()} creds={accs.filter(a => !a.cred.env).map(a => a.cred)} onPull={restore} ask={ask} say={say} onProfile={setMe} notify={notify} />
-      <Sync creds={creds} ready={!busy && loaded.current} apply={applyCloud} ask={ask} say={say} />
+      <Sync prefs={JSON.stringify({ pw: cfg.pw || '', locks: cfg.locks || [], fav: cfg.fav || [], star: cfg.star || [], shared: cfg.shared || [] })} applyPrefs={put} creds={creds} ready={!busy && loaded.current} apply={applyCloud} ask={ask} say={say} />
       <Links view={view} item={sharing} onClose={() => setSharing()} ask={ask} say={say} />
       {['friends', 'shared', 'me', 'links'].includes(view) ? null : view === 'set' ? <section className="settings" data-tab={tab}>
         <div className="card wide" data-g="noti">{[['upload', T('Tải lên xong')], ['download', T('Tải xuống xong')], ['task', T('Sao chép, di chuyển, xóa')], ['message', 'Tin nhắn mới'], ['full', T('Kho sắp đầy')]].map(([k, l]) => <label key={k} className="switch">{l}<input type="checkbox" role="switch" checked={cfg.noti?.[k] !== false} onChange={e => { put({ noti: { ...cfg.noti, [k]: e.target.checked } }); if (e.target.checked) window.Notification?.requestPermission(); }} /></label>)}</div>
@@ -437,7 +437,7 @@ export default function Page() {
       </> : <>
         {!path.length && kind === 'all' && !q && [T('Đã ghim')].map(title => { const list = tree.filter(i => favs.includes(i.id));
           return list.length > 0 && <div key={title}><h3>{title}</h3><div className="strip">{list.map(it => <button key={it.key} className="card" title={it.path} onClick={() => it.dir ? (setScope(it.acc), setPath([it])) : open(it)}>{it.dir ? <I.Folder className="folder" /> : (F => <F />)(fileIcon(it.name))}<span>{it.name}</span>{!it.dir && it.size > 0 && <em className="fsize">{size(it.size)}</em>}</button>)}</div></div>; })}
-        <div className="sticky"><nav><Btn icon={I.Home} label={t('store')} onClick={() => pick('all')}>{!path.length && <b className='hometitle'>{scope === 'all' ? t('all') : acc(scope)?.label}</b>}</Btn><div className="line">{path.map((p, n) => <button key={p.key} onClick={() => setPath(path.slice(0, n + 1))}><I.ChevronRight size={14} /><I.Folder size={16} className="folder" />{p.name}</button>)}</div></nav>
+        <div className="sticky"><nav><Btn icon={I.Home} label={t('store')} onClick={() => { setKind('all'); pick('all'); }}>{(kind !== 'all' || !path.length) && <b className='hometitle'>{kind !== 'all' ? t(kind) : scope === 'all' ? t('all') : acc(scope)?.label}</b>}</Btn><div className="line">{kind === 'all' && path.map((p, n) => <button key={p.key} onClick={() => setPath(path.slice(0, n + 1))}><I.ChevronRight size={14} /><I.Folder size={16} className="folder" />{p.name}</button>)}</div></nav>
         <div className="bar line">
           {!ro && target?.drv.upload && <Btn icon={I.Plus} label={T('Tạo mới')} className="primary fab" disabled={busy} onClick={e => setCtx({ x: e.clientX, y: e.clientY, list: [[I.FileUp, T('Tải file'), () => document.getElementById('up').click()], target.cred.type === 'mega' && [I.FolderUp, T('Tải thư mục'), () => document.getElementById('updir').click()], target.cred.type === 'mega' && [I.FilePen, T('Ghi chú'), note], [I.FolderPlus, t('folder'), mkdir]] })} />}
           {!ro && target?.drv.addLink && <Btn icon={I.Link} label={t('paste')} onClick={addLink} />}
@@ -476,7 +476,8 @@ export default function Page() {
       {modal.img ? <img src={modal.img} alt={T('Xem trước')} /> : <><img src={modal.qr} alt={T('Mã QR')} /><input readOnly value={modal.url} onFocus={e => e.target.select()} /><Btn icon={I.Copy} label={T('Sao chép')} className="primary" onClick={() => navigator.clipboard.writeText(modal.url)}>{T('Sao chép link')}</Btn></>}
     </div></div>}
     {doc && acc(doc.acc) && (() => { const View = doc.rich || doc.name.endsWith('.note') ? Editor : Viewer; return <View key={doc.key} item={doc} drv={acc(doc.acc).drv} ask={ask} onClose={() => setDoc()} onDownload={() => download([doc])}
-      onSave={!ro && acc(doc.acc).cred.type === 'mega' ? file => { const to = acc(doc.acc).drv; setDoc(); act(async () => { await to.upload(doc.parent, file, () => {}); if (!doc.isNew) await to.remove(doc); }); } : undefined} />; })()}
+      onSave={!ro && acc(doc.acc).cred.type === 'mega' ? file => { const to = acc(doc.acc).drv; setDoc(); act(async () => { const id = await to.upload(doc.parent, file, () => {});
+        if (!doc.isNew && id !== doc.id) await to.remove(doc); /* ghi đè: bản cũ vào thùng rác */ }); } : undefined} />; })()}
     <input id="accimg" type="file" accept="image/*" hidden onChange={e => { if (e.target.files[0]) accImage(e.target.files[0]); e.target.value = ''; }} />
     {picking && <IconPick onClose={() => setPicking()} onPick={icon => { setCred(picking, { icon }); setPicking(); }} />}
     {ctx && <div className="ctxbg" onClick={() => setCtx()} onContextMenu={e => { e.preventDefault(); setCtx(); }}>

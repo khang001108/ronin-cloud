@@ -4,7 +4,7 @@ import { Music } from 'lucide-react';
 
 // Lấy ảnh bìa (thẻ APIC trong ID3v2) nếu file nhạc có
 async function cover(url) {
-  const b = new Uint8Array(await (await fetch(url)).arrayBuffer());
+  const b = new Uint8Array(await (await fetch(url, { headers: { Range: 'bytes=0-1048575' } })).arrayBuffer());
   if (String.fromCharCode(...b.slice(0, 3)) !== 'ID3') return;
   const num = (i, safe) => safe ? (b[i] << 21) | (b[i + 1] << 14) | (b[i + 2] << 7) | b[i + 3] : (b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3];
   const end = num(6, true) + 10;
