@@ -19,7 +19,7 @@ import 'highlight.js/styles/github-dark.css';
 import { keep, recall } from '../lib/device';
 import { seal, unseal, pack, unpack } from '../lib/vault';
 import { LANGS, tr } from '../lib/i18n';
-const VERSION = '26.0.0';
+const VERSION = '27.0.0';
 const hash = async p => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ronin:' + p)))].map(b => b.toString(16).padStart(2, '0')).join('');
 
 const KINDS = { all: [T('Tất cả'), I.HardDrive], image: [T('Hình ảnh'), I.Image, /\.(jpe?g|png|gif|webp|bmp)$/i], video: ['Video', I.Film, /\.(mp4|webm|mov|mkv|avi|3gp|flv|wmv|m4v)$/i], doc: [T('Tài liệu'), I.FileText, /\.(pdf|docx?|xlsx?|pptx?|txt|csv)$/i], other: ['', I.Archive], recent: ['', I.Clock], fav: ['', I.Star] };
@@ -235,7 +235,10 @@ export default function Page() {
     if (!it.url) return setDoc({ ...it, parent: it.parent ?? (dir?.id || '') });
     download([it]);
   };
-  const share = async it => await gate([it]) && run(async () => (logit(T('Chia sẻ'), it.name), setSharing)({ name: it.name, url: it.url || await acc(it.acc).drv.share(it) }));
+  const share = async it => await gate([it]) && run(async () => {
+    const url = it.url || await acc(it.acc).drv.share(it);
+    logit(T('Chia sẻ'), it.name); setSharing({ name: it.name, url }); put({ shared: [...new Set([...(cfg.shared || []), it.id])] });
+  });
   const logout = async () => {
     if (me && !await ask({ title: T('Đăng xuất? Liên kết kho trên máy này sẽ bị xóa (đăng nhập lại để lấy về).'), danger: true })) return;
     await db?.auth.signOut(); sessionStorage.clear(); localStorage.removeItem('vault'); localStorage.removeItem('device'); localStorage.removeItem('guest'); ['sync', 'syncUser', 'synced'].forEach(k => localStorage.removeItem(k)); loaded.current = false; failed.current = []; setAccs([]); put({ pw: '', fav: [], locks: [] });
@@ -339,12 +342,13 @@ export default function Page() {
     else if (sel.length) setSel([]);
     else if (path.length) setPath(path.slice(0, -1));
     else if (view !== 'files' || scope !== 'all' || kind !== 'all') { setKind('all'); pick('all'); }
-    else ask({ title: T('Thoát ứng dụng?'), danger: true }).then(ok => { if (ok) { leaving.current = true; history.go(-2); setTimeout(() => window.close(), 300); } });
+    else ask({ title: T('Thoát ứng dụng?'), danger: true }).then(ok => { if (ok) { leaving.current = true; history.go(-((history.state?.ronin || 0) + 1)); setTimeout(() => window.close(), 300); } });
     return true;
   };
   useEffect(() => {
-    const arm = () => { if (!history.state?.ronin) history.pushState({ ...history.state, ronin: true }, ''); };
-    const pop = () => { if (leaving.current) return; back.current(); arm(); };
+    // Đẩy sẵn vài mốc lịch sử ngay lúc chạm: Chrome bỏ qua mốc được thêm khi không có thao tác
+    const arm = () => { for (let n = history.state?.ronin || 0; n < 6;) history.pushState({ ...history.state, ronin: ++n }, ''); };
+    const pop = () => { if (leaving.current) return; back.current(); if (!history.state?.ronin) history.pushState({ ...history.state, ronin: 1 }, ''); };
     addEventListener('click', arm, true); addEventListener('popstate', pop);
     return () => { removeEventListener('click', arm, true); removeEventListener('popstate', pop); };
   }, []);
@@ -357,7 +361,7 @@ export default function Page() {
   const home = scope === 'all' && !path.length && kind === 'all' && !q;
   const sorted = [...accs].sort((a, b) => !!b.cred.pin - !!a.cred.pin || !!b.cred.star - !!a.cred.star);
   const source = kind === 'all' ? items : tree.filter(i => kind === 'fav' || !i.dir);
-  const shown = source.filter(i => !home && i.name.toLowerCase().includes(q.toLowerCase()) && (kind === 'all' || (kind === 'fav' ? favs.includes(i.id) : i.dir ? kind !== 'recent' : kind === 'recent' || catOf(i.name) === kind)))
+  const shown = source.filter(i => !home && i.name.toLowerCase().includes(q.toLowerCase()) && (kind === 'all' || (kind === 'fav' ? (cfg.star || []).includes(i.id) : i.dir ? kind !== 'recent' : kind === 'recent' || catOf(i.name) === kind)))
     .sort((a, b) => b.dir - a.dir || (kind !== 'recent' && sort === 'name' ? a.name.localeCompare(b.name) : kind === 'recent' ? b.date - a.date : b[sort] - a[sort]));
   const picked = source.filter(i => sel.includes(i.key));
   const nav = (on, C, label, click) => <button key={label} title={label} className={on ? 'on' : ''} onClick={click}><C size={18} /><span>{label}</span></button>;
@@ -446,7 +450,8 @@ export default function Page() {
             onTouchMove={stop} onTouchEnd={e => { stop(); if (press.current.held) e.preventDefault(); }}>
             <input type="checkbox" aria-label={it.name} checked={on} onChange={() => setSel(on ? sel.filter(x => x !== it.key) : [...sel, it.key])} />
             <button className="name" onClick={() => open(it)}><i className="pic">{!locked && !it.dir && !it.url && it.size < 1e7 && KINDS.image[2].test(it.name) && acc(it.acc) ? <Thumb drv={acc(it.acc).drv} item={it} fallback={C} /> : <C className={it.dir ? 'folder' : ''} />}</i><span>{it.name}</span></button>
-            <small className="meta">{locked && <I.Lock size={13} />}{favs.includes(it.id) && <I.Pin size={12} />} {acc(it.acc)?.label.split('@')[0]} {size(it.size)}</small>
+            <em className="badges">{locked && <I.Lock size={13} />}{(cfg.star || []).includes(it.id) && <I.Star size={13} />}{favs.includes(it.id) && <I.Pin size={13} />}{(cfg.shared || []).includes(it.id) && <I.Share2 size={13} />}</em>
+            <small className="meta">{acc(it.acc)?.label.split('@')[0]} {size(it.size)}</small>
             <Btn icon={I.EllipsisVertical} label={T('Tùy chọn')} className="more" onClick={e => show(e.clientX, e.clientY)} />
           </li>; })}</ul>
         {!home && !shown.length && !busy && <p className="empty"><I.Inbox size={48} /><br />{accs.length ? t('empty') : t('add')}</p>}
@@ -467,7 +472,7 @@ export default function Page() {
     {picking && <IconPick onClose={() => setPicking()} onPick={icon => { setCred(picking, { icon }); setPicking(); }} />}
     {ctx && <div className="ctxbg" onClick={() => setCtx()} onContextMenu={e => { e.preventDefault(); setCtx(); }}>
       <div className="ctx" style={{ left: Math.min(ctx.x, innerWidth - 230) }} ref={el => { if (el) el.style.top = Math.max(8, Math.min(ctx.y, innerHeight - el.offsetHeight - 8)) + 'px'; }}>
-        {(ctx.list || (ctx.it ? [[I.FolderOpen, T('Mở'), () => open(ctx.it)], [I.Download, t('dl'), () => download([ctx.it])], !ctx.it.dir && [I.Share2, t('share'), () => share(ctx.it)], !ro && [I.Pencil, T('Đổi tên'), () => rename(ctx.it)], !ctx.it.dir && /\.(png|jpe?g|webp|gif|bmp|txt|md|log|csv|json|py|js|c|cpp|cs|ino)$/i.test(ctx.it.name) && [I.ClipboardCopy, T('Copy nhanh'), () => external(ctx.it)], [I.Send, T('Gửi bạn bè'), async () => { const it = ctx.it; if (await gate([it])) run(async () => setSend({ name: it.name, dir: !!it.dir, url: it.url || await acc(it.acc).drv.share(it) })); }], [I.Copy, T('Sao chép'), async () => await gate([ctx.it]) && setClip({ list: [ctx.it] })], !ro && [I.Scissors, T('Di chuyển'), async () => await gate([ctx.it]) && setClip({ list: [ctx.it], cut: true })], [I.Pin, T('Ghim'), () => flip('fav', ctx.it.id)], [I.Lock, T('Khóa / mở khóa'), () => lock(ctx.it)], [I.Info, T('Thông tin'), () => info(ctx.it)], !ro && [I.Trash2, T('Xóa'), () => remove([ctx.it])]]
+        {(ctx.list || (ctx.it ? [[I.FolderOpen, T('Mở'), () => open(ctx.it)], [I.Download, t('dl'), () => download([ctx.it])], [I.Share2, t('share'), () => share(ctx.it)], !ro && [I.Pencil, T('Đổi tên'), () => rename(ctx.it)], !ctx.it.dir && /\.(png|jpe?g|webp|gif|bmp|txt|md|log|csv|json|py|js|c|cpp|cs|ino)$/i.test(ctx.it.name) && [I.ClipboardCopy, T('Copy nhanh'), () => external(ctx.it)], [I.Send, T('Gửi bạn bè'), async () => { const it = ctx.it; if (await gate([it])) run(async () => setSend({ name: it.name, dir: !!it.dir, url: it.url || await acc(it.acc).drv.share(it) })); }], [I.Copy, T('Sao chép'), async () => await gate([ctx.it]) && setClip({ list: [ctx.it] })], !ro && [I.Scissors, T('Di chuyển'), async () => await gate([ctx.it]) && setClip({ list: [ctx.it], cut: true })], [I.Pin, T('Ghim'), () => flip('fav', ctx.it.id)], [I.Star, T('Yêu thích'), () => flip('star', ctx.it.id)], [I.Lock, T('Khóa / mở khóa'), () => lock(ctx.it)], [I.Info, T('Thông tin'), () => info(ctx.it)], !ro && [I.Trash2, T('Xóa'), () => remove([ctx.it])]]
           : [!ro && target && [I.FolderPlus, t('folder'), mkdir], !ro && target && [I.NotebookPen, T('Ghi chú'), note], !ro && target && [I.Upload, t('up'), () => document.getElementById('up')?.click()], !ro && clip && target && [I.ClipboardPaste, T('Dán'), paste], [I.RefreshCw, t('ref'), () => setTick(n => n + 1)]]))
           .filter(Boolean).map(([C, label, fn]) => <button key={label} onClick={() => { setCtx(); fn(); }}><C size={17} />{label}</button>)}
       </div></div>}

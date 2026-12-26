@@ -118,3 +118,7 @@ aside button.on .lucide,.primary .lucide{color:inherit}
 aside .store small{display:block!important}
 .paint{width:100%;height:100%;display:flex;flex-direction:column;min-height:0}.paint canvas{flex:1;min-height:0;max-width:100%;object-fit:contain;margin:auto;touch-action:none}.paint input[type=range]{width:90px}
 .player{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:linear-gradient(160deg,var(--accent),#1a1220);background-size:cover;background-position:center;color:#fff;text-align:center;padding:20px}.disc{width:200px;height:200px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:#0006;box-shadow:0 12px 40px #0008}.vbody .disc img{width:100%;height:100%;object-fit:cover}.disc.on{animation:s 8s linear infinite}.player audio{width:min(420px,100%);margin:0}
+.grid li>.meta{grid-area:auto!important;position:absolute!important;top:10px;left:34px;right:34px;width:auto!important;display:block!important;text-align:center;text-overflow:ellipsis}
+.badges{display:flex;gap:4px;font-style:normal;flex:none}.badges:empty{display:none}.grid li>.badges{position:absolute;right:8px;top:40px;flex-direction:column;background:var(--card);border-radius:8px;padding:4px;box-shadow:0 1px 6px #0004;z-index:1}
+.badges .lucide-star{fill:#f59e0b}
+.pools .swatches{justify-content:center}
