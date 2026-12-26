@@ -122,3 +122,5 @@ aside .store small{display:block!important}
 .badges{display:flex;gap:4px;font-style:normal;flex:none}.badges:empty{display:none}.grid li>.badges{position:absolute;right:8px;top:40px;flex-direction:column;background:var(--card);border-radius:8px;padding:4px;box-shadow:0 1px 6px #0004;z-index:1}
 .badges .lucide-star{fill:#f59e0b}
 .pools .swatches{justify-content:center}
+.grid>li{position:relative}.grid li>.meta,.grid li>.badges{z-index:2;pointer-events:none}
+.modal .icons{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(52px,1fr))!important;width:100%;justify-self:stretch;gap:8px}.modal .icons button{width:100%;aspect-ratio:1;justify-content:center;padding:0}.modal>.pools{display:block!important;width:min(520px,100%)}.pools .swatches{flex-wrap:nowrap;gap:6px;margin-bottom:12px}.pools .swatches button{flex:1;max-width:34px;height:auto;aspect-ratio:1}
