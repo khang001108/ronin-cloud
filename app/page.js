@@ -20,15 +20,15 @@ import 'highlight.js/styles/github-dark.css';
 import { keep, recall } from '../lib/device';
 import { seal, unseal, pack, unpack } from '../lib/vault';
 import { LANGS, tr } from '../lib/i18n';
-const VERSION = '30.1.0';
+const VERSION = '30.2.0';
 const hash = async p => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ronin:' + p)))].map(b => b.toString(16).padStart(2, '0')).join('');
 
-const KINDS = { all: [T('Tất cả'), I.HardDrive], image: [T('Hình ảnh'), I.Image, /\.(jpe?g|png|gif|webp|bmp)$/i], video: ['Video', I.Film, /\.(mp4|webm|mov|mkv|avi|3gp|flv|wmv|m4v)$/i], doc: [T('Tài liệu'), I.FileText, /\.(pdf|docx?|xlsx?|pptx?|txt|csv)$/i], other: ['', I.Archive], recent: ['', I.Clock], fav: ['', I.Star] };
+const KINDS = { all: [T('Tất cả'), I.HardDrive], image: [T('Hình ảnh'), I.Image, /\.(jpe?g|png|gif|webp|bmp)$/i], video: ['Video', I.Film, /\.(mp4|webm|mov|mkv|avi|3gp|flv|wmv|m4v)$/i], audio: [T('Âm nhạc'), I.Music, /\.(mp3|wav|ogg|m4a|flac|aac|wma|amr|mid|midi|opus)$/i], doc: [T('Tài liệu'), I.FileText, /\.(pdf|docx?|xlsx?|pptx?|txt|csv)$/i], other: ['', I.Archive], recent: ['', I.Clock], fav: ['', I.Star] };
 const COLORS = { orange: '#ff6a13', red: '#e0303a', blue: '#2f6bff', green: '#16a35a', purple: '#8250df', yellow: '#f2b705', pink: '#e8468f' };
 const CATS = [['image', '#ef4650'], ['video', '#2f6bff'], ['doc', '#2fbf5f'], ['other', '#f2c230']];
 const EXT = [/^$/, /$^/, /\.(jpe?g|png|gif|webp|bmp|svg)$/i, /\.(mp4|webm|mov|mkv|avi)$/i, /\.(mp3|wav|ogg|m4a|flac)$/i, /\.(xlsx?|csv)$/i, /\.(docx?|txt|md)$/i, /\.pdf$/i, /\.(zip|rar|7z|jar)$/i, /\.(js|py|c|cpp|cs|ino|java|html|css|json)$/i];
 const EMO = ['📁', '📄', '🖼️', '🎬', '🎵', '📊', '📝', '📕', '📦', '💻'].map(e => function Emoji() { return <span className="emo">{e}</span>; });
-const catOf = n => ['image', 'video', 'doc'].find(k => KINDS[k][2].test(n)) || 'other';
+const catOf = n => ['image', 'video', 'audio', 'doc'].find(k => KINDS[k][2].test(n)) || 'other';
 const size = n => { if (!n) return ''; const k = Math.min(3, Math.floor(Math.log(n) / Math.log(1024))); return (n / 1024 ** k).toFixed(k ? 1 : 0) + ' ' + ['B', 'KB', 'MB', 'GB'][k]; };
 const Btn = ({ icon: C, label, ...p }) => <button title={label} aria-label={label} {...p}><C size={17} />{p.children}</button>;
 
@@ -244,8 +244,9 @@ export default function Page() {
     setSharing({ id, name: it.name });
     try {
       let timer;
-      const url = it.url || await Promise.race([acc(it.acc).drv.share(it), new Promise((_, no) => { timer = setTimeout(() => no(new Error(T('MEGA không phản hồi, hãy thử lại'))), 30000); })]);
+      const url = it.url || cfg.links?.[it.id] || await Promise.race([acc(it.acc).drv.share(it), new Promise((_, no) => { timer = setTimeout(() => no(new Error(T('MEGA không phản hồi, hãy thử lại'))), 240000); })]);
       clearTimeout(timer);
+      setCfg(c => ({ ...c, links: { ...c.links, [it.id]: url } }));
       logit(T('Chia sẻ'), it.name); put({ shared: [...new Set([...(cfg.shared || []), it.id])] });
       setSharing(x => (x?.id === id ? { ...x, url } : x));
     } catch (e) { setSharing(x => (x?.id === id ? { ...x, error: err(e.message) } : x)); }
