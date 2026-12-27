@@ -20,7 +20,7 @@ import 'highlight.js/styles/github-dark.css';
 import { keep, recall } from '../lib/device';
 import { seal, unseal, pack, unpack } from '../lib/vault';
 import { LANGS, tr } from '../lib/i18n';
-const VERSION = '30.0.0';
+const VERSION = '30.1.0';
 const hash = async p => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ronin:' + p)))].map(b => b.toString(16).padStart(2, '0')).join('');
 
 const KINDS = { all: [T('Tất cả'), I.HardDrive], image: [T('Hình ảnh'), I.Image, /\.(jpe?g|png|gif|webp|bmp)$/i], video: ['Video', I.Film, /\.(mp4|webm|mov|mkv|avi|3gp|flv|wmv|m4v)$/i], doc: [T('Tài liệu'), I.FileText, /\.(pdf|docx?|xlsx?|pptx?|txt|csv)$/i], other: ['', I.Archive], recent: ['', I.Clock], fav: ['', I.Star] };
@@ -46,18 +46,6 @@ export default function Page() {
   const [log, setLog] = useState([]), [picking, setPicking] = useState();
   useEffect(() => setLog(JSON.parse(localStorage.getItem('log') || '[]')), []);
   const logit = (action, name, where) => (feed.send(action, where ? `${name} (${where})` : name), setLog)(l => { const n = [{ at: Date.now(), action, name: where ? `${name} (${where})` : name }, ...l].slice(0, 300); localStorage.setItem('log', JSON.stringify(n)); return n; });
-  const [art, setArt] = useState();
-  const songs = () => items.filter(i => /\.(mp3|m4a|wav|ogg|flac|aac)$/i.test(i.name));
-  const step = (d, mix) => { const l = songs(), i = l.findIndex(x => x.id === doc.id); if (l.length < 2) return; const n = l[mix ? (i + 1 + Math.floor(Math.random() * (l.length - 1))) % l.length : (i + d + l.length) % l.length]; setDoc({ ...n, parent: doc.parent }); };
-  useEffect(() => {
-    setArt();
-    if (!doc || !/\.(mp3|m4a|wav|ogg|flac|aac)$/i.test(doc.name)) return;
-    const base = doc.name.replace(/\.\w+$/, '').toLowerCase();
-    const pic = items.find(i => /\.(jpe?g|png|webp)$/i.test(i.name) && (i.name.toLowerCase().startsWith(base) || /^(cover|folder|albumart)/i.test(i.name)));
-    if (pic) acc(pic.acc)?.drv.blob(pic).then(b => setArt(URL.createObjectURL(b))).catch(() => {});
-  }, [doc?.key]);
-  const here = () => [acc(active)?.label || t('pool'), ...path.map(p => p.name)].join('/');
-  useEffect(() => feed.watch(r => { say(`${r.device}: ${r.action} ${r.detail}`); notify(`${r.device}: ${r.action} ${r.detail}`, 'task'); setTick(n => n + 1); }), [me?.id]);
   useEffect(() => { if (view === 'log') feed.fetchAll().then(rows => rows && setLog(rows.map(r => ({ at: Date.parse(r.at), action: r.action, name: `${r.detail} · ${r.device}` })))); }, [view]);
   const notify = async (body, kind) => { window.RoninApp && cfg?.noti?.[kind] !== false && window.RoninApp.notify(body); if (cfg?.noti?.[kind] !== false && window.Notification?.permission === 'granted') (await navigator.serviceWorker.ready).showNotification('Ronin Share', { body, icon: '/icon-192.png' }); };
 
@@ -355,6 +343,18 @@ export default function Page() {
     return () => { removeEventListener('beforeunload', warn); lock?.release(); window.RoninApp?.busy(false); };
   }, [working]);
   useEffect(() => { if (kind !== 'all' && !busy) scan().catch(() => {}); }, [kind, accs, busy]);
+  const [art, setArt] = useState();
+  const songs = () => items.filter(i => /\.(mp3|m4a|wav|ogg|flac|aac)$/i.test(i.name));
+  const step = (d, mix) => { const l = songs(), i = l.findIndex(x => x.id === doc.id); if (l.length < 2) return; const n = l[mix ? (i + 1 + Math.floor(Math.random() * (l.length - 1))) % l.length : (i + d + l.length) % l.length]; setDoc({ ...n, parent: doc.parent }); };
+  useEffect(() => {
+    setArt();
+    if (!doc || !/\.(mp3|m4a|wav|ogg|flac|aac)$/i.test(doc.name)) return;
+    const base = doc.name.replace(/\.\w+$/, '').toLowerCase();
+    const pic = items.find(i => /\.(jpe?g|png|webp)$/i.test(i.name) && (i.name.toLowerCase().startsWith(base) || /^(cover|folder|albumart)/i.test(i.name)));
+    if (pic) acc(pic.acc)?.drv.blob(pic).then(b => setArt(URL.createObjectURL(b))).catch(() => {});
+  }, [doc?.key]);
+  const here = () => [acc(active)?.label || t('pool'), ...path.map(p => p.name)].join('/');
+  useEffect(() => feed.watch(r => { say(`${r.device}: ${r.action} ${r.detail}`); notify(`${r.device}: ${r.action} ${r.detail}`, 'task'); setTick(n => n + 1); }), [me?.id]);
   // Nút Back của điện thoại: đóng popup, lên thư mục cha, về Tổng quan rồi mới thoát
   const back = useRef(), leaving = useRef(false);
   back.current = () => {
