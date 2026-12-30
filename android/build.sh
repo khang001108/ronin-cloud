@@ -10,3 +10,4 @@ dalvik-exchange --dex --output=out/classes.dex out/cls
 zipalign -f 4 out/raw.apk out/aligned.apk
 [ -f ronin.keystore ] || keytool -genkeypair -keystore ronin.keystore -storepass ronin123 -keypass ronin123 -alias ronin -keyalg RSA -keysize 2048 -validity 10000 -dname CN=Ronin 2>/dev/null
 apksigner sign --ks ronin.keystore --ks-pass pass:ronin123 --out RoninShare.apk out/aligned.apk
+cp RoninShare.apk ../public/RoninShare.apk

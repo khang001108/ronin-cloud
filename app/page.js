@@ -42,6 +42,19 @@ export default function Page() {
   const [modal, setModal] = useState(), [box, setBox] = useState(), [menu, setMenu] = useState(false), [drag, setDrag] = useState(false), [installer, setInstaller] = useState();
   const t = tr(cfg?.lang || 'vi'), ro = cfg?.mode === 'read', put = o => setCfg(c => ({ ...c, ...o }));
   const ask = o => new Promise(done => setBox({ ...o, done: v => { setBox(); done(v); } }));
+  // Nút tải ứng dụng: chọn APK (Android) hoặc PWA (mọi thiết bị)
+  const getApp = async () => {
+    const kind = await ask({ title: T('Tải ứng dụng'), choices: {
+      apk: <><I.Smartphone size={16} /> {T('File APK cho Android')}</>,
+      pwa: <><I.MonitorDown size={16} /> {T('Cài PWA (không cần file)')}</> } });
+    if (kind === 'apk') Object.assign(document.createElement('a'), { href: '/RoninShare.apk', download: 'RoninShare.apk' }).click();
+    if (kind !== 'pwa') return;
+    if (installer) { installer.prompt(); return setInstaller(); }
+    if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) return say(T('Ứng dụng đã được cài'));
+    await ask({ title: /iPad|iPhone|iPod/.test(navigator.userAgent)
+      ? T('Mở bằng Safari, bấm Chia sẻ rồi chọn "Thêm vào MH chính"')
+      : T('Mở menu trình duyệt rồi chọn "Cài đặt ứng dụng" hoặc "Thêm vào màn hình chính"') });
+  };
   const say = m => { setToast(err(m)); setTimeout(() => setToast(''), 4000); };
   const [log, setLog] = useState([]), [picking, setPicking] = useState();
   useEffect(() => setLog(JSON.parse(localStorage.getItem('log') || '[]')), []);
@@ -399,7 +412,7 @@ export default function Page() {
   return <div className="shell">
     <header><Btn icon={I.Menu} label="Menu" className="burger" onClick={() => setMenu(!menu)} />{busy ? <I.Loader2 className="brand spin" /> : <I.Cloud className="brand" />}<strong>Ronin Share</strong>
       <label className="search"><I.Search size={17} /><input type="search" placeholder={t('search')} value={q} onChange={e => { setQ(e.target.value); setView('files'); }} /></label>
-      {installer && <Btn icon={I.MonitorDown} label={t('install')} onClick={() => { installer.prompt(); setInstaller(); }} />}
+      {!window.RoninApp && <Btn icon={I.MonitorDown} label={T('Tải ứng dụng')} onClick={getApp} />}
       <Btn icon={{ light: I.Sun, dark: I.Moon, system: I.Monitor }[cfg.theme]} label={t('theme')} onClick={() => { const theme = { light: 'dark', dark: 'system', system: 'light' }[cfg.theme]; put({ theme }); setDraft(d => ({ ...d, theme })); }} />
       <Btn icon={I.RefreshCw} label={t('ref')} onClick={() => run(quotas)} />
       <Btn icon={I.Bell} label={t('notify')} onClick={async () => say(await window.Notification?.requestPermission() || 'denied')} />
